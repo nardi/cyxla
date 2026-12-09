@@ -56,6 +56,14 @@ def record_registration(name: str) -> None:
     )
 
 
+LINALG_KERNELS = _native.register_linalg_kernels()
+"""The names of the linear algebra kernels, which `lower(linalg="eigen")` calls."""
+
+# The kernels are registered before the hook is set, because the hook would name the package
+# that imports cyxla as their provider.
+for kernel_name in LINALG_KERNELS:
+    native_functions[kernel_name] = NativeFunctionInfo(kernel_name, 0, 0, "cyxla")
+
 _native.set_registration_hook(record_registration)
 
 
@@ -79,6 +87,11 @@ def register_handler(with_jax: bool = False) -> None:
             _targets.NATIVE_TARGET, jax.ffi.pycapsule(handler_function), platform="cpu"
         )
         registered_with_jax = True
+
+
+# The linear algebra kernels are native functions, so a program that calls them needs the
+# handler, also in a process that registers no native function itself.
+register_handler()
 
 
 def register_native_function(

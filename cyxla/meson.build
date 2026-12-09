@@ -1,9 +1,10 @@
 project(
   'cyxla',
   'c',
+  'cpp',
   version: '0.1.2',
   meson_version: '>=1.8',
-  default_options: ['c_std=c11', 'buildtype=release', 'b_ndebug=if-release'],
+  default_options: ['c_std=c11', 'cpp_std=c++17', 'buildtype=release', 'b_ndebug=if-release'],
 )
 
 python = import('python').find_installation(pure: false)
