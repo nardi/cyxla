@@ -20,6 +20,7 @@ nav = [
   ] },
   { "Design" = "design.md" },
   { "CPU plugin package" = "cpu-plugin.md" },
+  { "Record format" = "record-format.md" },
   { "API reference" = [
     { "Programs" = "api/programs.md" },
     { "Plugins and runtime" = "api/plugins.md" },
