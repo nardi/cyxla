@@ -131,6 +131,7 @@ from cyxla._types import (
 
 __all__ = [
     "abi_version",
+    "CODES",
     "error_info",
     "Executable",
     "is_initialized",

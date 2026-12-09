@@ -12,7 +12,13 @@ from numpy.typing import ArrayLike
 
 from cyxla._types import ArrayType
 
-__all__ = ["check_counts", "empty_results", "prepared_arguments", "zero_arguments"]
+__all__ = [
+    "as_input",
+    "check_counts",
+    "empty_results",
+    "prepared_arguments",
+    "zero_arguments",
+]
 
 
 def as_input(

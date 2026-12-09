@@ -52,6 +52,9 @@ from cyxla._plugins import (
     initialize,
 )
 from cyxla._records import (
+    RECORD_VERSION,
+    BoundArgument,
+    BoundExecutable,
     MissingTarget,
     MissingTargetError,
     TargetMismatchError,
@@ -123,7 +126,10 @@ __all__ = [
     "NATIVE_ABI_VERSION",
     "PLATFORM_ENVIRONMENT_VARIABLE",
     "PLUGIN_ENVIRONMENT_VARIABLE",
+    "RECORD_VERSION",
     "ArrayType",
+    "BoundArgument",
+    "BoundExecutable",
     "Bundle",
     "BundleError",
     "BundleWriter",

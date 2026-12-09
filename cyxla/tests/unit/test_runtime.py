@@ -9,6 +9,7 @@ from conftest import SampleLibraries, run_python
 import cyxla as cx
 from cyxla import _runtime
 from cyxla._runtime import (
+    CODES,
     Executable,
     abi_version,
     error_info,
@@ -68,6 +69,14 @@ def test_last_error_can_be_raised_again() -> None:
 def test_abi_version_is_the_exported_constant() -> None:
     """Checks that the compiled module reports the version that the package exports."""
     assert abi_version() == cx.ABI_VERSION
+
+
+def test_each_buffer_type_belongs_to_one_dtype() -> None:
+    """Checks that `CODES` has a distinct buffer type for each dtype, also for `bfloat16`."""
+    assert len(set(CODES.values())) == len(CODES)
+    assert {np.dtype(np.float64), np.dtype(np.bool_), np.dtype(jnp.bfloat16)} <= set(
+        CODES
+    )
 
 
 def test_first_use_loads_the_default_plugin() -> None:
