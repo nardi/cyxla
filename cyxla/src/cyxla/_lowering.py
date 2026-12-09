@@ -6,7 +6,8 @@ from typing import TYPE_CHECKING, Any, Literal, NamedTuple
 
 import numpy as np
 
-from cyxla import _plugins, _runtime, _targets
+from cyxla import _linalg, _plugins, _runtime, _targets
+from cyxla._linalg import LinalgOption
 from cyxla._types import ArrayType
 
 if TYPE_CHECKING:
@@ -233,6 +234,7 @@ def lower(
     custom_calls: Sequence[str] | Literal["detect"] = (),
     debug_info: bool = True,
     host_callbacks: bool = False,
+    linalg: LinalgOption = "lapack",
 ) -> LoweredProgram:
     """Lowers a function to StableHLO for a platform, which by default follows JAX.
 
@@ -265,12 +267,25 @@ def lower(
     executable is smaller and loads faster, and profiles and error messages of the plugin no
     longer point at lines of the function.
 
+    `linalg` selects the lowering of the JAX linear algebra primitives on the CPU, which
+    `jnp.linalg` and `jax.scipy.linalg` use. With `"lapack"`, the program calls the
+    jaxlib LAPACK kernels, as in JAX, so it runs only in a process that has imported
+    jaxlib. With `"portable"`, the primitives are lowered to plain operations, as JAX
+    does for the TPU. With `"eigen"`, the program calls the cyxla Eigen kernels, which
+    are native functions. A primitive that has neither, such as `eig` or `schur`, raises
+    a `NotImplementedError`.
+
     The function is traced with the current setting of `jax.enable_x64`, so 64-bit
     arguments and values need that setting on, as they do in JAX.
     """
     import jax
 
     target = lowering_platform(platform, shapes)
+    override_rules = _linalg.linalg_lowering_rules(linalg)
+    if override_rules is not None and target != "cpu":
+        raise ValueError(
+            f'The linalg="{linalg}" option applies to the CPU only, not to {target}.'
+        )
     jitted = jax.jit(function, keep_unused=True)
     handle = None
     if host_callbacks:
@@ -304,6 +319,7 @@ def lower(
             disabled_checks=[
                 jax.export.DisabledSafetyCheck.custom_call(name) for name in allowed
             ],
+            _override_lowering_rules=override_rules,
         )(*shapes)
     except NotImplementedError as error:
         if "host_callbacks" not in str(error):

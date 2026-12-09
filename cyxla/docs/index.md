@@ -54,8 +54,8 @@ describes.
 
 - Any function that JAX lowers to StableHLO runs, including control flow such as
   `lax.scan`, and `jnp.linalg` through the [LAPACK kernels of
-  `jaxlib`](guide/custom-calls.md). Libraries with their own primitives can register
-  their handlers too.
+  `jaxlib`](guide/custom-calls.md) or the cyxla Eigen kernels. Libraries with their own
+  primitives can register their handlers too.
 - Plugins exist for the CPU on Linux, macOS and Windows, and for NVIDIA GPUs, AMD GPUs
   and TPUs through the plugins that JAX publishes. The [plugins](guide/plugins.md) guide
   explains how cyxla picks one.

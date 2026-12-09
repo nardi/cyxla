@@ -145,3 +145,127 @@ def test_deserialize_takes_buffers_on_several_threads() -> None:
     with ThreadPoolExecutor(4) as pool:
         loaded = list(pool.map(cx.Executable.deserialize, [data] * 8))
     assert all(item.num_outputs == 1 for item in loaded)
+
+
+def compiled_affine() -> cx.Executable:
+    """Returns the executable of `weights @ state + offset`, with two results."""
+
+    def affine(weights: jax.Array, state: jax.Array) -> tuple[jax.Array, jax.Array]:
+        product = weights.reshape(2, 3) @ state
+        return product, product.sum()
+
+    program = cx.lower(
+        affine,
+        (
+            jax.ShapeDtypeStruct((6,), jnp.float64),
+            jax.ShapeDtypeStruct((3,), jnp.float64),
+        ),
+    )
+    executable, _ = cx.compile_program(program, disk_cache=False)
+    return executable
+
+
+WEIGHTS = {"layer": np.arange(6.0).reshape(2, 3)}
+"""A tree of weights, which the tests flatten into the first argument of `affine`."""
+
+
+def packed_affine(**options: Any) -> tuple[cx.Bundle, dict[str, Any]]:
+    """Returns a bundle with the `affine` program, stored with the given options."""
+    writer = cx.BundleWriter("test.program", 1)
+    record = cx.pack_program(writer, "affine", compiled_affine(), **options)
+    bundle = cx.Bundle(writer.to_bytes({"record": record}), "test.program", 1)
+    return bundle, bundle.meta["record"]
+
+
+def test_record_has_version_and_compile_options() -> None:
+    """Checks the new fields of every record."""
+    bundle, record = packed(compiled_square())
+    assert record["version"] == cx.RECORD_VERSION
+    assert bytes(bundle.blob(record["compile_options"])) == cx.compile_options()
+    assert record["bound_arguments"] == {}
+    assert "argument_names" not in record and "result_names" not in record
+
+
+def test_bound_arguments_are_inserted() -> None:
+    """Checks that a bound argument is stored and inserted by `run` and `run_named`."""
+    fingerprint = cx.tree_fingerprint(WEIGHTS, np.shape)
+    bundle, record = packed_affine(
+        argument_names=["weights", "state"],
+        result_names=["product", "total"],
+        bound_arguments={
+            "weights": cx.BoundArgument(WEIGHTS["layer"].ravel(), fingerprint)
+        },
+    )
+    assert record["bound_arguments"]["weights"]["index"] == 0
+    loaded, _ = cx.load_program(bundle, record, bind=True)
+    assert loaded.argument_names == ("state",)
+    assert loaded.result_names == ("product", "total")
+    assert loaded.input_types == (cx.ArrayType(np.dtype(np.float64), (3,)),)
+    assert loaded.fingerprints == {"weights": fingerprint}
+    product, total = loaded.run([np.ones(3)])
+    np.testing.assert_allclose(product, [3.0, 12.0])
+    assert total == 15.0
+    named = loaded.run_named({"state": np.ones(3)})
+    np.testing.assert_allclose(named["product"], [3.0, 12.0])
+    loaded.warm_up()
+    loaded.warm_up([np.ones(3)])
+    with pytest.raises(ValueError, match="takes 1 arguments besides the bound ones"):
+        loaded.run([np.ones(6), np.ones(3)])
+    with pytest.raises(ValueError, match=r"takes the arguments \['state'\]"):
+        loaded.run_named({"weights": np.ones(6)})
+    # Without `bind` the executable takes every argument.
+    full, _ = cx.load_program(bundle, record)
+    (product, _) = full.run([np.zeros(6), np.ones(3)])
+    np.testing.assert_allclose(product, 0.0)
+
+
+def test_bound_argument_without_fingerprint() -> None:
+    """Checks a plain array as a bound value, and a record without names."""
+    bundle, record = packed_affine(
+        argument_names=["weights", "state"],
+        bound_arguments={"weights": np.ones(6, dtype=np.float32)},
+    )
+    assert record["bound_arguments"]["weights"]["fingerprint"] is None
+    loaded, _ = cx.load_program(bundle, record, bind=True)
+    assert loaded.fingerprints == {}
+    assert loaded.result_names is None
+    with pytest.raises(ValueError, match="no names"):
+        loaded.run_named({"state": np.ones(3)})
+    unnamed_bundle, unnamed = packed(compiled_square())
+    plain, _ = cx.load_program(unnamed_bundle, unnamed, bind=True)
+    assert plain.argument_names is None
+    (result,) = plain.run([np.zeros(3)])
+    np.testing.assert_allclose(result, 1.0)
+
+
+def test_names_and_bound_arguments_are_checked() -> None:
+    """Checks the errors for names and bound values that do not fit the program."""
+    with pytest.raises(ValueError, match="has 2 arguments, but 1 names"):
+        packed_affine(argument_names=["weights"])
+    with pytest.raises(ValueError, match="not unique"):
+        packed_affine(result_names=["value", "value"])
+    with pytest.raises(ValueError, match="not one of the `argument_names`"):
+        packed_affine(bound_arguments={"weights": np.ones(6)})
+    with pytest.raises(ValueError, match="has 5 elements"):
+        packed_affine(
+            argument_names=["weights", "state"],
+            bound_arguments={"weights": np.ones(5)},
+        )
+
+
+def test_newer_record_is_refused() -> None:
+    """Checks that a record of a newer format version does not load."""
+    bundle, record = packed(compiled_square())
+    with pytest.raises(ValueError, match="reads records up to version"):
+        cx.load_program(bundle, {**record, "version": cx.RECORD_VERSION + 1})
+    # A record without a version is a record of version 1.
+    older = {key: value for key, value in record.items() if key != "version"}
+    executable, _ = cx.load_program(bundle, older)
+    assert executable.num_outputs == 1
+
+
+def test_bound_executable_needs_argument_types() -> None:
+    """Checks the error for an executable whose argument types are not known."""
+    bare = cx.Executable.deserialize(compiled_square().serialize())
+    with pytest.raises(ValueError, match="are not known"):
+        cx.BoundExecutable(bare, {})

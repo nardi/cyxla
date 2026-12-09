@@ -8,6 +8,7 @@ python.install_sources(
   '_callbacks.py',
   '_codec.py',
   '_ffi.py',
+  '_linalg.py',
   '_lowering.py',
   '_native_functions.py',
   '_native_primitives.py',
@@ -99,7 +100,9 @@ native_c = custom_target(
   '_native.c',
   input: '_native.py',
   output: '_native.c',
-  depend_files: files('_ffi_api.pxd', '_native.pxd'),
+  depend_files: files(
+    '_ffi_api.pxd', '_linalg_kernels.pxd', '_native.pxd', 'linalg/eigen_kernels.h',
+  ),
   command: [
     cython, cython_args,
     '-w', meson.project_source_root(),
@@ -121,10 +124,21 @@ if get_option('coverage')
     build_by_default: true,
   )
 endif
+# The linear algebra kernels are C++ with Eigen, a header-only library. A system
+# installation of Eigen is used if there is one, and otherwise the wrap downloads it. The
+# headers are system headers, so their warnings do not fail a strict build.
+eigen = dependency(
+  'eigen3',
+  version: '>=3.4.0',
+  fallback: ['eigen', 'eigen_dep'],
+  include_type: 'system',
+)
 python.extension_module(
   '_native',
   native_c,
-  dependencies: [pjrt, python.dependency()],
+  'linalg/eigen_kernels.cc',
+  dependencies: [pjrt, eigen, python.dependency()],
+  include_directories: include_directories('linalg'),
   c_args: c_args,
   install: true,
   subdir: 'cyxla',

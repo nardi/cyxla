@@ -4,7 +4,9 @@
 the attribute `name`, and the handler finds the function that was registered under that name
 and passes it the buffers of the call. See `cyxla/native.h` for the interface of a function.
 The module registers one function itself, `cyxla.python_callback`, which runs the Python
-callbacks of programs that were lowered with `host_callbacks=True`.
+callbacks of programs that were lowered with `host_callbacks=True`. It also contains the
+linear algebra kernels in `linalg/eigen_kernels.cc`, which `register_linalg_kernels`
+registers.
 
 The table of functions is replaced as a whole when a function is registered, and the old
 table is never freed. The handler reads the table without the GIL and without a lock, so
@@ -28,6 +30,7 @@ from cython.cimports.cyxla._ffi_api import (
     XLA_FFI_Metadata_Extension,
     XLA_FFI_Scalar,
 )
+from cython.cimports.cyxla._linalg_kernels import linalg_kernel_count, linalg_kernels
 from cython.cimports.cyxla._native import (
     ATTRIBUTE_NAME_SIZE,
     ATTRIBUTE_NAMES_SIZE,
@@ -398,6 +401,24 @@ def python_callback(
 
 
 register_native(b"cyxla.python_callback", python_callback, cython.NULL)
+
+
+def register_linalg_kernels() -> tuple:
+    """Registers the linear algebra kernels and returns their names.
+
+    `lower(linalg="eigen")` creates calls of these functions. The kernels are in
+    `linalg/eigen_kernels.cc`.
+    """
+    names: list = []
+    position: cython.int
+    for position in range(linalg_kernel_count):
+        register_native(
+            cython.cast(cython.p_char, linalg_kernels[position].name),
+            linalg_kernels[position].function,
+            cython.NULL,
+        )
+        names.append(cython.cast(bytes, linalg_kernels[position].name).decode())
+    return tuple(names)
 
 
 def handler_address() -> cython.size_t:

@@ -51,6 +51,63 @@ The registered handlers are the ones in the `registrations` functions of
 `jax-cuda12-plugin` and the corresponding packages for other CUDA and ROCm versions,
 which the CUDA extras install. They are not tested, because CI has no GPU.
 
+## Linear algebra without LAPACK
+
+A program with the `jaxlib` kernels runs only in a process that has imported `jaxlib`
+and loaded the SciPy LAPACK functions. With the `linalg` argument, `lower` selects
+another lowering for the linear algebra primitives on the CPU, which removes this
+dependency.
+
+- `"lapack"`, the default, calls the `jaxlib` kernels as the previous section describes.
+- `"portable"` lowers the primitives to plain StableHLO operations, with the rules that
+  JAX uses for all platforms or for the TPU.
+- `"eigen"` lowers `cholesky`, `lu`, `triangular_solve`, `eigh`, `geqrf`,
+  `householder_product` and `svd` to calls to kernels that cyxla compiles from Eigen.
+  The other primitives use the portable rules.
+
+The Eigen kernels support `float32`, `float64`, `complex64` and `complex128`. They are
+native functions. When cyxla is imported, they are registered under names that start
+with `cyxla.linalg.`. A program that calls them runs after
+`initialize(jax_targets=False)`, also in a process that does not import JAX.
+
+<!-- name: test_docs_custom_calls -->
+```python
+program = cx.lower(solve, [jax.ShapeDtypeStruct((2, 2), jnp.float64)], linalg="eigen")
+assert "lapack" not in program.text
+executable, _ = cx.compile_program(program)
+(solution,) = executable.run([matrix])
+assert np.allclose(matrix @ solution, [1.0, 2.0])
+```
+
+The `"portable"` and `"eigen"` options apply only to the CPU. For another platform,
+`lower` raises a `ValueError`. JAX has no rule without LAPACK for the primitives `eig`,
+`schur`, `hessenberg`, `tridiagonal` and `geqp3`. A function that uses one of them, such
+as `jnp.linalg.eig`, `jax.scipy.linalg.sqrtm` or `jax.scipy.linalg.qr` with
+`pivoting=True`, raises a `NotImplementedError` during lowering. With `"eigen"`, `eigh`
+and `svd` with `subset_by_index` raise the same error. A `cholesky` of a matrix that is
+not positive definite returns NaN in the lower triangle with `"portable"` and with
+`"eigen"`.
+
+The portable rules give eigenvectors and singular vectors with a relative error of up to
+about 1e-7, also in 64-bit precision. The error is measured on the matrix that the
+vectors reconstruct. LAPACK and Eigen reach about 1e-15. Except for `qr`, the portable
+rules are also slower for larger matrices. The table shows the median time per call in
+microseconds for one `float64` matrix, measured with `benchmarks/linalg.py` on a 4-core
+x86-64 machine.
+
+| Function | Size | `lapack` | `portable` | `eigen` |
+|---|---:|---:|---:|---:|
+| `cholesky` | 32 | 13 | 58 | 13 |
+| `cholesky` | 128 | 115 | 7161 | 125 |
+| `solve` | 32 | 18 | 34 | 15 |
+| `solve` | 128 | 102 | 1209 | 192 |
+| `eigh` | 32 | 71 | 293 | 54 |
+| `eigh` | 128 | 1422 | 32440 | 1610 |
+| `qr` | 32 | 25 | 47 | 23 |
+| `qr` | 128 | 2007 | 1839 | 659 |
+| `svd` | 32 | 103 | 810 | 198 |
+| `svd` | 128 | 3060 | 71961 | 4153 |
+
 ## Handlers of other libraries
 
 A library with its own primitives implements a typed FFI handler in C++ and registers it

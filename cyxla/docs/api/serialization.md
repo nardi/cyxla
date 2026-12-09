@@ -10,6 +10,12 @@
 
 ::: cyxla.load_program
 
+::: cyxla.BoundArgument
+
+::: cyxla.BoundExecutable
+
+::: cyxla.RECORD_VERSION
+
 ::: cyxla.record_custom_calls
 
 ::: cyxla.missing_targets

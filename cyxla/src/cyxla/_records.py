@@ -3,22 +3,35 @@
 A record keeps the StableHLO bytecode of a program, which any machine with the right plugin
 can compile, and the serialized executable for each target that has one. Loading uses the
 executable of the current target when there is one and compiles the bytecode otherwise.
+A record can also contain names for the arguments and results, and the values of bound
+arguments. `docs/record-format.md` specifies the fields, so that readers without Python
+can load the programs.
 """
 
 import importlib
 import importlib.metadata
 import time
 from collections.abc import Mapping, Sequence
-from typing import Any, Literal, NamedTuple
+from typing import Any, Literal, NamedTuple, overload
 
 import numpy as np
+from numpy.typing import ArrayLike
 
 from cyxla import _ffi, _native_functions, _targets
+from cyxla._arguments import as_input, zero_arguments
 from cyxla._bundle import Bundle, BundleWriter
-from cyxla._cache import CompileStatistics, compile_program
+from cyxla._cache import CompileStatistics, compile_options, compile_program
 from cyxla._lowering import LoweredProgram
-from cyxla._runtime import Executable
+from cyxla._runtime import CODES, Executable
+from cyxla._trees import LeafInfo, decode_fingerprint, encode_fingerprint
 from cyxla._types import ArrayType, refuse_callbacks
+
+RECORD_VERSION = 2
+"""The version of the record format that `pack_program` writes.
+
+A record without a `version` field has version 1. `load_program` reads every version up to
+this one.
+"""
 
 
 class TargetMismatchError(RuntimeError):
@@ -86,14 +99,53 @@ def native_function_origins(text: str) -> dict[str, dict[str, str | None]]:
     return found
 
 
+class BoundArgument(NamedTuple):
+    """The value of a bound argument, with the fingerprint of the tree that it is flattened from."""
+
+    value: ArrayLike
+    """The flat array that the program takes for the argument."""
+    fingerprint: Sequence[LeafInfo] | None = None
+    """The `tree_fingerprint` of the tree, or `None` when the argument is not a tree."""
+
+
+def checked_names(
+    names: Sequence[str] | None, count: int, subject: str
+) -> list[str] | None:
+    """Returns a list of names after a check that there is one unique name per item."""
+    if names is None:
+        return None
+    listed = list(names)
+    if len(listed) != count:
+        raise ValueError(
+            f"The program has {count} {subject}, but {len(listed)} names were given."
+        )
+    if len(set(listed)) != len(listed):
+        raise ValueError(f"The names of the {subject} are not unique: {listed}.")
+    return listed
+
+
 def pack_program(
-    writer: BundleWriter, name: str, executable: Executable
+    writer: BundleWriter,
+    name: str,
+    executable: Executable,
+    *,
+    argument_names: Sequence[str] | None = None,
+    result_names: Sequence[str] | None = None,
+    bound_arguments: Mapping[str, ArrayLike | BoundArgument] | None = None,
 ) -> dict[str, Any]:
     """Adds an executable and its source to a bundle and returns the record for the header.
 
     The executable has to come from `compile_program` or `load_program`, so that its
     StableHLO is known. The record goes into the header of the bundle, and `load_program`
-    reads it from there.
+    reads it from there. The serialized compile options are stored as well, because a
+    reader without JAX cannot create them.
+
+    `argument_names` and `result_names` give a unique name to each flat argument and
+    each flat result. `bound_arguments` stores the values of some arguments, by name, so
+    it needs `argument_names`. Each value is converted to the type of its argument, as
+    in `Executable.run`. A `BoundArgument` also stores the fingerprint of the tree that
+    the value is flattened from. A bound argument is still an input of the program, so
+    new values with the same shape do not need a new executable.
     """
     program = executable.program
     if program is None or executable.input_types is None:
@@ -103,10 +155,36 @@ def pack_program(
     refuse_callbacks(program, "stored")
     code_blob = f"{name}.code"
     executable_blob = f"{name}.executable"
+    options_blob = f"{name}.compile_options"
+    input_types = executable.input_types
+    arguments = checked_names(argument_names, len(input_types), "arguments")
+    results = checked_names(result_names, executable.num_outputs, "results")
+    bound: dict[str, Any] = {}
+    for argument, value in (bound_arguments or {}).items():
+        if arguments is None or argument not in arguments:
+            raise ValueError(
+                f"The bound argument {argument} is not one of the `argument_names`."
+            )
+        index = arguments.index(argument)
+        fingerprint = None
+        if isinstance(value, BoundArgument):
+            value, fingerprint = value
+        array = as_input(value, input_types[index], index, CODES)
+        blob = f"{name}.argument.{argument}"
+        writer.add(blob, array)
+        bound[argument] = {
+            "index": index,
+            "blob": blob,
+            "fingerprint": None
+            if fingerprint is None
+            else encode_fingerprint(fingerprint),
+        }
     writer.add(code_blob, program.code)
     writer.add(executable_blob, executable.serialize())
+    writer.add(options_blob, compile_options())
     custom_calls = _targets.custom_call_targets(program.text)
-    return {
+    record: dict[str, Any] = {
+        "version": RECORD_VERSION,
         "name": name,
         "platform": program.platform,
         "input_types": [
@@ -117,7 +195,14 @@ def pack_program(
         "native_functions": native_function_origins(program.text),
         "code": code_blob,
         "executables": {_targets.target_fingerprint().key: executable_blob},
+        "compile_options": options_blob,
+        "bound_arguments": bound,
     }
+    if arguments is not None:
+        record["argument_names"] = arguments
+    if results is not None:
+        record["result_names"] = results
+    return record
 
 
 def record_custom_calls(records: list[Mapping[str, Any]]) -> tuple[str, ...]:
@@ -200,18 +285,177 @@ def check_targets(
     raise MissingTargetError("\n".join(lines))
 
 
+class BoundExecutable:
+    """An executable with stored values for some of its arguments.
+
+    `run` takes the other arguments in their order and inserts the stored values at their
+    positions. `load_program` returns one with `bind=True`.
+    """
+
+    def __init__(
+        self,
+        executable: Executable,
+        bound_arguments: Mapping[int, np.ndarray],
+        argument_names: Sequence[str] | None = None,
+        result_names: Sequence[str] | None = None,
+        fingerprints: Mapping[str, tuple[LeafInfo, ...]] | None = None,
+    ) -> None:
+        if executable.input_types is None:
+            raise ValueError(
+                "The types of the arguments of the executable are not known."
+            )
+        self.executable = executable
+        """The executable, which takes all arguments."""
+        self.bound_arguments = dict(bound_arguments)
+        """The stored values by the position of their argument."""
+        self.all_argument_names = (
+            None if argument_names is None else tuple(argument_names)
+        )
+        """The names of all arguments, or `None` when the record has no names."""
+        self.result_names = None if result_names is None else tuple(result_names)
+        """The names of the results, or `None` when the record has no names."""
+        self.fingerprints = dict(fingerprints or {})
+        """The tree fingerprints of the bound arguments that have one, by name."""
+
+    @property
+    def free_positions(self) -> tuple[int, ...]:
+        """The positions of the arguments that `run` takes, among all arguments."""
+        assert self.executable.input_types is not None
+        count = len(self.executable.input_types)
+        return tuple(
+            index for index in range(count) if index not in self.bound_arguments
+        )
+
+    @property
+    def argument_names(self) -> tuple[str, ...] | None:
+        """The names of the arguments that `run` takes, or `None` without names."""
+        if self.all_argument_names is None:
+            return None
+        return tuple(self.all_argument_names[index] for index in self.free_positions)
+
+    @property
+    def input_types(self) -> tuple[ArrayType, ...]:
+        """The types of the arguments that `run` takes."""
+        types = self.executable.input_types
+        assert types is not None
+        return tuple(types[index] for index in self.free_positions)
+
+    def all_arguments(self, arguments: Sequence[ArrayLike]) -> list[ArrayLike]:
+        """Returns the arguments of the executable, with the stored values inserted."""
+        positions = self.free_positions
+        if len(arguments) != len(positions):
+            raise ValueError(
+                f"The program takes {len(positions)} arguments besides the bound ones, "
+                f"not {len(arguments)}."
+            )
+        merged: dict[int, ArrayLike] = dict(self.bound_arguments)
+        merged.update(zip(positions, arguments, strict=True))
+        return [merged[index] for index in range(len(merged))]
+
+    def run(
+        self, arguments: Sequence[ArrayLike], zero_copy: bool = True
+    ) -> list[np.ndarray]:
+        """Executes the program on the arguments that are not bound, as `Executable.run`."""
+        return self.executable.run(self.all_arguments(arguments), zero_copy)
+
+    def run_named(self, arguments: Mapping[str, ArrayLike]) -> dict[str, np.ndarray]:
+        """Executes the program on named arguments and returns the results by name.
+
+        The record has to contain `argument_names` and `result_names`.
+        """
+        names = self.argument_names
+        if names is None or self.result_names is None:
+            raise ValueError("The record has no names for the arguments and results.")
+        if set(arguments) != set(names):
+            raise ValueError(
+                f"The program takes the arguments {list(names)}, not {list(arguments)}."
+            )
+        results = self.run([arguments[name] for name in names])
+        return dict(zip(self.result_names, results, strict=True))
+
+    def warm_up(self, arguments: Sequence[ArrayLike] | None = None) -> None:
+        """Executes the program once, on zeros unless arguments are given."""
+        if arguments is None:
+            arguments = zero_arguments(self.input_types)
+        self.executable.warm_up(self.all_arguments(arguments))
+
+
+def bind_record_arguments(
+    bundle: Bundle, record: Mapping[str, Any], executable: Executable
+) -> BoundExecutable:
+    """Returns the executable with the bound arguments and the names of a record."""
+    assert executable.input_types is not None
+    bound: dict[int, np.ndarray] = {}
+    fingerprints: dict[str, tuple[LeafInfo, ...]] = {}
+    for argument, entry in record.get("bound_arguments", {}).items():
+        expected = executable.input_types[entry["index"]]
+        bound[entry["index"]] = bundle.array(entry["blob"], expected.dtype).reshape(
+            expected.shape
+        )
+        if entry["fingerprint"] is not None:
+            fingerprints[argument] = decode_fingerprint(entry["fingerprint"])
+    return BoundExecutable(
+        executable,
+        bound,
+        record.get("argument_names"),
+        record.get("result_names"),
+        fingerprints,
+    )
+
+
+@overload
 def load_program(
     bundle: Bundle,
     record: Mapping[str, Any],
     on_mismatch: Literal["recompile", "raise"] = "recompile",
-) -> tuple[Executable, CompileStatistics]:
+    *,
+    bind: Literal[False] = False,
+) -> tuple[Executable, CompileStatistics]: ...
+
+
+@overload
+def load_program(
+    bundle: Bundle,
+    record: Mapping[str, Any],
+    on_mismatch: Literal["recompile", "raise"] = "recompile",
+    *,
+    bind: Literal[True],
+) -> tuple[BoundExecutable, CompileStatistics]: ...
+
+
+def load_program(
+    bundle: Bundle,
+    record: Mapping[str, Any],
+    on_mismatch: Literal["recompile", "raise"] = "recompile",
+    *,
+    bind: bool = False,
+) -> tuple[Executable | BoundExecutable, CompileStatistics]:
     """Loads the executable of a record, and returns it with the cost of loading it.
 
     The executable of the current target is deserialized. If the record has none, or the
     plugin rejects it, the StableHLO is compiled instead, unless `on_mismatch` is `raise`.
     The executable has its argument types and its `program` set, as if it came from
-    `compile_program`.
+    `compile_program`, and it takes all arguments. With `bind=True` the result is a
+    `BoundExecutable` that contains the bound arguments and the names of the record.
     """
+    version = record.get("version", 1)
+    if version > RECORD_VERSION:
+        raise ValueError(
+            f"The record of {record['name']} has version {version}, but this version of "
+            f"cyxla reads records up to version {RECORD_VERSION}."
+        )
+    executable, statistics = load_executable(bundle, record, on_mismatch)
+    if bind:
+        return bind_record_arguments(bundle, record, executable), statistics
+    return executable, statistics
+
+
+def load_executable(
+    bundle: Bundle,
+    record: Mapping[str, Any],
+    on_mismatch: Literal["recompile", "raise"],
+) -> tuple[Executable, CompileStatistics]:
+    """Deserializes or compiles the executable of a record, as `load_program` describes."""
     input_types = tuple(
         ArrayType(np.dtype(dtype), tuple(shape))
         for dtype, shape in record["input_types"]
