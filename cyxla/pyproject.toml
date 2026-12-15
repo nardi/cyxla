@@ -107,3 +107,5 @@ package = "cyxla"
 "tests/test_providers.py" = { PM006 = "off" }
 # Private modules are demonstrated through the package tests for now.
 "src/cyxla/_*.py" = { PM005 = "off", PM012 = "off" }
+# Standalone cdef-extern declaration files carry no Python interface or tests.
+"src/cyxla/_*.pxd" = { PM002 = "off", PM005 = "off", PM012 = "off", PM018 = "off" }
