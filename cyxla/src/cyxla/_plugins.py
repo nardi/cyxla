@@ -2,7 +2,7 @@
 
 Plugins come from three places, which `available_plugins` checks in this order.
 
-1. Distributions with an entry point in the `cyxla.plugins` group, such as
+1. Distributions with an entry point in the "cyxla.plugins" group, such as
    `cyxla-pjrt-cpu`. The entry point names a module that matches `PluginModule`.
 2. The CUDA and ROCm plugins of JAX (`jax-cuda12-pjrt`, `jax-cuda13-pjrt` and
    `jax-rocm7-pjrt`), which install their libraries under the `jax_plugins` namespace.
@@ -25,6 +25,21 @@ from typing import NamedTuple, Protocol
 
 from cyxla import _ffi, _runtime
 from cyxla._types import OptionValue, Plugin, RuntimeInfo
+
+__all__ = [
+    "available_plugins",
+    "entry_point_plugins",
+    "find_plugin",
+    "initialize",
+    "jax_gpu_plugins",
+    "namespace_directories",
+    "nvidia_libraries",
+    "PLATFORM_ENVIRONMENT_VARIABLE",
+    "PLUGIN_ENVIRONMENT_VARIABLE",
+    "PluginModule",
+    "tpu_plugins",
+]
+
 
 PLUGIN_ENVIRONMENT_VARIABLE = "CYXLA_PJRT_PLUGIN"
 """Environment variable with the path of a plugin that overrides the installed ones."""
@@ -94,7 +109,7 @@ JAX_PLUGIN_PATTERN = re.compile(r"xla_(?P<platform>cuda|rocm)(?P<major>\d+)")
 
 
 class PluginModule(Protocol):
-    """A module that a `cyxla.plugins` entry point names."""
+    """A module that a "cyxla.plugins" entry point names."""
 
     PLATFORM: str
     """Platform that the plugin runs programs on."""
@@ -135,7 +150,7 @@ def namespace_directories(name: str) -> tuple[Path, ...]:
 
 
 def entry_point_plugins() -> list[Plugin]:
-    """Returns the plugins of distributions with a `cyxla.plugins` entry point.
+    """Returns the plugins of distributions with a "cyxla.plugins" entry point.
 
     An entry point that fails to load is skipped with a warning, so one broken distribution
     does not hide the others.

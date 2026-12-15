@@ -28,3 +28,10 @@ cpu = "cyxla_pjrt_cpu"
 requires = []
 build-backend = "backend"
 backend-path = ["."]
+
+[tool.presmod]
+package = "cyxla_pjrt_cpu"
+
+[tool.presmod.lint.per-path-rules]
+# The plugin package has no tests of its own yet.
+"src/cyxla_pjrt_cpu/__init__.py" = { PM005 = "off", PM012 = "off" }

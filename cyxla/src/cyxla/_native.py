@@ -3,7 +3,7 @@
 `handle_call` is an XLA FFI handler. A program calls the target `cyxla_native_function` with
 the attribute `name`, and the handler finds the function that was registered under that name
 and passes it the buffers of the call. See `cyxla/native.h` for the interface of a function.
-The module registers one function itself, `cyxla.python_callback`, which runs the Python
+The module registers one function itself, `cyxla._native.python_callback`, which runs the Python
 callbacks of programs that were lowered with `host_callbacks=True`.
 
 The table of functions is replaced as a whole when a function is registered, and the old
@@ -55,6 +55,8 @@ from cython.cimports.cyxla._platform import (
 from cython.cimports.libc.stdint import int64_t
 from cython.cimports.libc.stdio import snprintf
 from cython.cimports.libc.string import memcmp, memcpy, memset, strlen
+
+__all__ = []
 
 
 @cython.cfunc

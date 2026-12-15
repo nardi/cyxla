@@ -20,6 +20,17 @@ from cyxla._lowering import LoweredProgram
 from cyxla._runtime import Executable
 from cyxla._types import ArrayType, refuse_callbacks
 
+__all__ = [
+    "check_targets",
+    "load_program",
+    "missing_targets",
+    "MissingTarget",
+    "MissingTargetError",
+    "pack_program",
+    "record_custom_calls",
+    "TargetMismatchError",
+]
+
 
 class TargetMismatchError(RuntimeError):
     """A bundle has no executable that this machine can load, and recompiling is off."""

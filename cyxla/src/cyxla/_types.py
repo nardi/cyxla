@@ -8,6 +8,16 @@ from typing import NamedTuple, Protocol
 
 import numpy as np
 
+__all__ = [
+    "ArrayType",
+    "ErrorInfo",
+    "OptionValue",
+    "Plugin",
+    "refuse_callbacks",
+    "RuntimeInfo",
+]
+
+
 OptionValue = bool | int | float | str | tuple[int, ...]
 """A value of a `PJRT_Client_Create` option, one of the types of `PJRT_NamedValue`."""
 
