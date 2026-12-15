@@ -9,6 +9,14 @@ order before it can scramble values.
 from collections.abc import Callable, Sequence
 from typing import Any, NamedTuple
 
+__all__ = [
+    "check_fingerprint",
+    "decode_fingerprint",
+    "encode_fingerprint",
+    "LeafInfo",
+    "tree_fingerprint",
+]
+
 
 class LeafInfo(NamedTuple):
     """The path and shape of one leaf of a tree."""

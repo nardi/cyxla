@@ -9,6 +9,14 @@ from typing import NamedTuple
 
 from cyxla import _plugins, _runtime
 
+__all__ = [
+    "custom_call_targets",
+    "override_target",
+    "target_fingerprint",
+    "TargetFingerprint",
+]
+
+
 NATIVE_TARGET = "cyxla_native_function"
 """The custom call target of the handler for native functions, which cyxla always allows."""
 

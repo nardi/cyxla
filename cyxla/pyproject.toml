@@ -96,3 +96,16 @@ select = ["E4", "E7", "E9", "F", "I"]
 [tool.ty.src]
 # The Cython modules are checked through their `.pyi` stubs.
 exclude = ["src/cyxla/_runtime.py", "src/cyxla/_native.py", "tests/downstream/src"]
+
+[tool.presmod]
+package = "cyxla"
+
+[tool.presmod.lint.per-path-rules]
+# Auxiliary test files that test no single source module.
+"tests/test_downstream.py" = { PM006 = "off" }
+"tests/test_gpu_notebook.py" = { PM006 = "off" }
+"tests/test_providers.py" = { PM006 = "off" }
+# Private modules are demonstrated through the package tests for now.
+"src/cyxla/_*.py" = { PM005 = "off", PM012 = "off" }
+# Standalone cdef-extern declaration files carry no Python interface or tests.
+"src/cyxla/_*.pxd" = { PM002 = "off", PM005 = "off", PM012 = "off", PM018 = "off" }

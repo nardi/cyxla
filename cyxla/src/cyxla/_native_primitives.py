@@ -17,6 +17,8 @@ from typing import Any, Protocol
 
 from cyxla import _native_functions
 
+__all__ = ["native_primitive", "NativeFunctionKernel", "NativeKernel"]
+
 
 class NativeKernel(Protocol):
     """The members of a native function that `native_primitive` needs.

@@ -17,6 +17,15 @@ from typing import Any, NamedTuple
 
 from cyxla import _ffi, _native, _targets
 
+__all__ = [
+    "NATIVE_ABI_VERSION",
+    "native_call",
+    "NativeFunctionInfo",
+    "register_native_function",
+    "registered_native_functions",
+]
+
+
 NATIVE_ABI_VERSION = _native.native_abi_version()
 """The version of the native interface that this build of cyxla has."""
 
