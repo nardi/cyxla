@@ -29,6 +29,9 @@ build-backend = "mesonpy"
 # CPython on Windows needs extension modules from MSVC, and the runners also have MinGW on
 # the path, which Meson would pick otherwise. The option does nothing on other systems.
 setup = ["--vsenv"]
+# The Eigen subproject installs its headers and a pkg-config file. The package needs them
+# only at build time, so the wheel does not contain them.
+install = ["--skip-subprojects"]
 
 [dependency-groups]
 dev = [
@@ -108,6 +111,8 @@ test-root = "tests/unit"
 "src/cyxla/__init__.py" = { PMS002 = "off" }
 # Every declaration in these files is for the other modules of the package. presmod does not
 # resolve the names in a `cdef extern` block, so an `__all__` with them fails `PMI003`.
+# `_linalg_kernels.pxd` also cimports a C declaration, for which the previous comment applies.
 "src/cyxla/_ffi_api.pxd" = { PMI001 = "off" }
+"src/cyxla/_linalg_kernels.pxd" = { PMI001 = "off", PMS002 = "off" }
 "src/cyxla/_pjrt.pxd" = { PMI001 = "off" }
 "src/cyxla/_platform.pxd" = { PMI001 = "off" }

@@ -138,7 +138,9 @@ runs. On the CPU, `jnp.linalg` and `jax.scipy.linalg` call the LAPACK kernels th
 jaxlib ships. A PJRT plugin is a separate build of XLA that does not know them, so
 loading the plugin registers jaxlib's typed FFI handlers with it by name. Programs with
 `cholesky`, `solve`, `svd`, `eigh`, `qr`, `lu`, `eigvals` and the other linear algebra
-functions then compile and run like they do in JAX.
+functions then compile and run like they do in JAX. With `lower(..., linalg="eigen")`,
+the program calls kernels that cyxla compiles from Eigen instead, and it runs without
+JAX and the jaxlib LAPACK kernels.
 
 A library with its own primitives registers a typed FFI handler with
 `jax.ffi.register_ffi_target`, and cyxla passes it on to the plugin. Importing cyxla

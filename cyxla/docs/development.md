@@ -18,6 +18,11 @@ including the Cython module, for which the development build has line tracing en
 The code blocks of the README and of these pages that have a `<!-- name: test_... -->`
 comment are run as tests too.
 
+The build compiles the Eigen kernels against an installed Eigen 3.4. When none is found,
+meson downloads Eigen through the wrap file `subprojects/eigen.wrap`. A build without
+network access therefore needs an installed Eigen 3.4. The published wheels contain the
+compiled kernels.
+
 ```bash
 uv run ruff check
 uv run ruff format --check
