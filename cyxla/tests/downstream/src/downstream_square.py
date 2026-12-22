@@ -11,6 +11,7 @@ from cython.cimports.cyxla import (
     aligned_memory,
     destroy_buffer,
     execute,
+    fill_program_spec,
     free_aligned,
 )
 
@@ -26,10 +27,8 @@ def run(executable: Executable, values: list[float], zero_copy: bool) -> list[fl
     """Runs a program whose output has the size of its input and returns the output."""
     size: cython.int = len(values)
     spec: ProgramSpec
-    spec.handle = executable.handle
-    spec.num_inputs = 1
-    spec.num_outputs = 1
-    spec.output_bytes = executable.output_sizes
+    if fill_program_spec(executable, cython.address(spec)) != 0:
+        raise ValueError("The number of inputs of the program is not known.")
     inputs: Input[1]
     inputs[0].type = PJRT_Buffer_Type_F32
     inputs[0].size = size

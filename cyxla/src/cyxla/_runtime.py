@@ -888,10 +888,9 @@ class Executable:
         values = prepared_arguments(arguments, expected, CODES)
         results = empty_results(self.output_types)
         spec: ProgramSpec
-        spec.handle = self.handle
+        fill_program_spec(self, cython.address(spec))
+        # The types of the arguments can be unknown, but their number is known here.
         spec.num_inputs = num_inputs
-        spec.num_outputs = num_outputs
-        spec.output_bytes = self.output_sizes
         # Both arrays have at least one element, because `calloc` can return NULL for none.
         inputs: cython.pointer[Input] = cython.cast(
             cython.pointer[Input], calloc(max(num_inputs, 1), cython.sizeof(Input))
@@ -1029,3 +1028,26 @@ def output_types(
             )
         result.append(ArrayType(dtype, tuple(shape)))
     return tuple(result)
+
+
+@cython.cfunc
+@cython.exceptval(check=False)
+def fill_program_spec(
+    executable: Executable, program: cython.pointer[ProgramSpec]
+) -> cython.int:
+    """Sets every field of a `ProgramSpec` from an executable.
+
+    `output_bytes` points to memory of the executable, and `handle` refers to its program, so
+    the struct is only valid while the executable exists. The number of inputs is the length
+    of `input_types`. When this attribute is not a tuple, the function sets `num_inputs` to 0
+    and returns -1, and the caller sets the number. Otherwise it returns 0. The function
+    needs the GIL.
+    """
+    program.handle = executable.handle
+    program.num_outputs = executable.num_outputs
+    program.output_bytes = executable.output_sizes
+    program.num_inputs = 0
+    if not isinstance(executable.input_types, tuple):
+        return -1
+    program.num_inputs = len(executable.input_types)
+    return 0

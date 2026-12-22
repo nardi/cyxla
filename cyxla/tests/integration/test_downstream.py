@@ -30,6 +30,17 @@ assert executable.output_bytes == (12,)
 for zero_copy in (True, False):
     result = downstream_square.run(executable, [1.0, 2.0, 3.0], zero_copy)
     assert result == [2.0, 5.0, 10.0], result
+
+# A deserialized executable has no input types until the caller sets them.
+loaded = cx.Executable.deserialize(executable.serialize())
+try:
+    downstream_square.run(loaded, [1.0, 2.0, 3.0], True)
+except ValueError as error:
+    assert "not known" in str(error)
+else:
+    raise AssertionError("The number of inputs of a deserialized executable was known.")
+loaded.input_types = executable.input_types
+assert downstream_square.run(loaded, [1.0, 2.0, 3.0], True) == [2.0, 5.0, 10.0]
 """
 """Imports the built module, whose directory is the first argument, and runs a program with it."""
 

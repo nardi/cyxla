@@ -81,3 +81,7 @@ cdef class Executable:
 
     @staticmethod
     cdef Executable wrap(PJRT_LoadedExecutable* handle)
+
+
+# Unlike the functions above, this function needs the GIL.
+cdef int fill_program_spec(Executable executable, ProgramSpec* program) noexcept

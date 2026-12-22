@@ -60,7 +60,7 @@ cyxla. Arguments and results can be `bool`, 8 to 64-bit integers, `float16`, `bf
 
 `Executable.run` returns arrays with the shapes and dtypes of the outputs, and converts
 arguments to the types that the program takes. It is for tests and interactive checks.
-Extension modules call `execute` from `cyxla/_runtime.pxd` instead, as the next section
+Extension modules call `execute` from `cyxla/__init__.pxd` instead, as the next section
 shows.
 
 ## Extension modules
@@ -73,7 +73,13 @@ and its outputs back.
 
 ```python
 import cython
-from cython.cimports.cyxla._runtime import ABI_VERSION, Input, ProgramSpec, execute
+from cython.cimports.cyxla import (
+    ABI_VERSION,
+    Input,
+    ProgramSpec,
+    execute,
+    fill_program_spec,
+)
 
 import cyxla
 
@@ -87,8 +93,8 @@ structs such as `ProgramSpec`.
 Host arrays for inputs come from `aligned_memory`, which takes a size in bytes, and go
 back with `free_aligned`. The pair exists because Windows frees aligned memory with a
 function other than `free`. Each `Input` names the PJRT element type of its array, such
-as `PJRT_Buffer_Type_F32` from `cyxla._pjrt`, and `ProgramSpec.output_bytes` holds the
-size of each output, which `Executable.output_bytes` returns.
+as `PJRT_Buffer_Type_F32`. `fill_program_spec` sets the fields of a `ProgramSpec` from
+an `Executable`, and `ProgramSpec.output_bytes` holds the size of each output.
 
 The build needs the PJRT header and the `.pxd` files, and `cyxla.get_include()` returns
 their directories. A Meson build reads them like this, and `tests/downstream` is a
