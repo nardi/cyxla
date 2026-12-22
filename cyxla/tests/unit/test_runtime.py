@@ -8,7 +8,14 @@ from conftest import SampleLibraries, run_python
 
 import cyxla as cx
 from cyxla import _runtime
-from cyxla._runtime import Executable
+from cyxla._runtime import (
+    Executable,
+    abi_version,
+    error_info,
+    is_initialized,
+    raise_last_error,
+    runtime_info,
+)
 
 
 def test_runtime_avoids_copies(runtime: cx.RuntimeInfo) -> None:
@@ -19,8 +26,8 @@ def test_runtime_avoids_copies(runtime: cx.RuntimeInfo) -> None:
     assert runtime.aliased_inputs and runtime.inplace_outputs
     assert cx.initialize() == runtime
     assert _runtime.initialize("ignored") == runtime
-    assert cx.is_initialized()
-    assert cx.runtime_info() == runtime
+    assert is_initialized()
+    assert runtime_info() == runtime
 
 
 def test_executable_round_trip() -> None:
@@ -39,14 +46,28 @@ def test_executable_round_trip() -> None:
 
 def test_errors_are_recorded() -> None:
     """Checks that rejected bytes raise and that the error is recorded."""
-    count = cx.error_info().count
+    count = error_info().count
     with pytest.raises(RuntimeError, match="PJRT_Executable_DeserializeAndLoad"):
         Executable.deserialize(b"not an executable")
     with pytest.raises(RuntimeError, match="PJRT_Client_Compile"):
         Executable.compile(b"not bytecode", cx.compile_options())
-    info = cx.error_info()
+    info = error_info()
     assert info.count == count + 2
     assert info.last_message
+
+
+def test_last_error_can_be_raised_again() -> None:
+    """Checks that `raise_last_error` raises the recorded message with an operation."""
+    with pytest.raises(RuntimeError):
+        Executable.deserialize(b"not an executable")
+    with pytest.raises(RuntimeError, match="^Loading failed: ") as caught:
+        raise_last_error("Loading")
+    assert error_info().last_message in str(caught.value)
+
+
+def test_abi_version_is_the_exported_constant() -> None:
+    """Checks that the compiled module reports the version that the package exports."""
+    assert abi_version() == cx.ABI_VERSION
 
 
 def test_first_use_loads_the_default_plugin() -> None:

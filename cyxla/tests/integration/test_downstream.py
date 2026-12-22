@@ -10,7 +10,7 @@ from conftest import meson_executable, without_coverage
 
 import cyxla as cx
 
-DOWNSTREAM_DIRECTORY = Path(__file__).parent / "downstream"
+DOWNSTREAM_DIRECTORY = Path(__file__).parents[1] / "downstream"
 """Meson project of the downstream extension module."""
 
 DOWNSTREAM_TEST = """

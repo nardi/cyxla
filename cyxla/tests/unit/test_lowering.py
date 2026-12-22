@@ -16,10 +16,13 @@ import cyxla as cx
 from cyxla import _plugins
 from cyxla._lowering import (
     CallbackSite,
+    HostCallbackError,
+    LoweredProgram,
     array_type,
     callback_sites,
     host_callback_message,
     jax_platform_name,
+    lower,
     lowering_platform,
     placement_platform,
 )
@@ -38,14 +41,14 @@ def test_lowering_platform() -> None:
 
 def test_lowering_keeps_unused_arguments() -> None:
     """Checks that an unused argument stays in the signature of the program."""
-    program = cx.lower(lambda x, y: jnp.sin(x), (*SHAPES, *SHAPES))
+    program = lower(lambda x, y: jnp.sin(x), (*SHAPES, *SHAPES))
     assert program.text.count("tensor<3xf64>") >= 3
 
 
 def test_lowering_for_other_platforms() -> None:
     """Checks that programs lower for GPUs without one being present."""
     for platform in ("cuda", "rocm"):
-        program = cx.lower(jnp.sin, SHAPES, platform=platform)
+        program = lower(jnp.sin, SHAPES, platform=platform)
         assert "stablehlo.sine" in program.text and program.code
 
 
@@ -55,7 +58,7 @@ def test_lowering_records_argument_types() -> None:
         jax.ShapeDtypeStruct((2, 3), jnp.float32),
         jax.ShapeDtypeStruct((), jnp.int32),
     )
-    program = cx.lower(lambda x, n: x * n, shapes)
+    program = lower(lambda x, n: x * n, shapes)
     assert program.input_types == (
         cx.ArrayType(np.dtype(np.float32), (2, 3)),
         cx.ArrayType(np.dtype(np.int32), ()),
@@ -67,9 +70,9 @@ def test_lowering_records_argument_types() -> None:
 def test_lowering_refuses_unsupported_types() -> None:
     """Checks the errors for dtypes and shapes that the runtime cannot hold."""
     with pytest.raises(ValueError, match="The result 0 has the dtype float8_e4m3fn"):
-        cx.lower(lambda x: x.astype(jnp.float8_e4m3fn), SHAPES)
+        lower(lambda x: x.astype(jnp.float8_e4m3fn), SHAPES)
     with pytest.raises(ValueError, match="An argument has the dtype int4"):
-        cx.lower(lambda x: x, (jax.ShapeDtypeStruct((2,), jnp.int4),))
+        lower(lambda x: x, (jax.ShapeDtypeStruct((2,), jnp.int4),))
     (symbolic,) = jax.export.symbolic_shape("n")
     with pytest.raises(ValueError, match="no dtype or shape"):
         array_type(jax.ShapeDtypeStruct((symbolic,), jnp.float64))
@@ -164,7 +167,7 @@ def test_lowering_follows_arrays_and_the_default_device() -> None:
     shape = jax.ShapeDtypeStruct((3,), jnp.float32, sharding=sharding)
     array = jax.device_put(jnp.arange(3.0), device)
     for argument in (shape, array):
-        program = cx.lower(lambda x: x + 1, [argument])
+        program = lower(lambda x: x + 1, [argument])
         assert program.platform == "cpu"
     with jax.default_device(device):
         assert lowering_platform(None) == "cpu"
@@ -233,20 +236,20 @@ def two_targets(x: jax.Array) -> jax.Array:
 
 def test_detect_allows_every_custom_call() -> None:
     """Checks that `detect` finds the targets of the function and allows all of them."""
-    program = cx.lower(two_targets, SHAPES, custom_calls="detect")
+    program = lower(two_targets, SHAPES, custom_calls="detect")
     assert cx.custom_call_targets(program.text) == ("detect_first", "detect_second")
 
 
 def test_custom_calls_rejects_a_single_name() -> None:
     """Checks that a bare string other than `detect` is not read as a sequence of letters."""
     with pytest.raises(TypeError, match="not the single name 'detect_first'"):
-        cx.lower(two_targets, SHAPES, custom_calls="detect_first")
+        lower(two_targets, SHAPES, custom_calls="detect_first")
 
 
 def test_named_custom_calls_are_still_checked() -> None:
     """Checks that a partial list leaves the other target unallowed, with a hint for `detect`."""
     with pytest.raises(ValueError, match='custom_calls="detect"'):
-        cx.lower(two_targets, SHAPES, custom_calls=["detect_first"])
+        lower(two_targets, SHAPES, custom_calls=["detect_first"])
 
 
 def with_callbacks(x: jax.Array) -> jax.Array:
@@ -264,8 +267,8 @@ def with_callbacks(x: jax.Array) -> jax.Array:
 
 def test_host_callbacks_are_listed_with_their_locations() -> None:
     """Checks that the error names each primitive, also in nested jaxprs, and where it is."""
-    with pytest.raises(cx.HostCallbackError) as caught:
-        cx.lower(with_callbacks, SHAPES)
+    with pytest.raises(HostCallbackError) as caught:
+        lower(with_callbacks, SHAPES)
     message = str(caught.value)
     assert "debug_callback at" in message
     assert "pure_callback at" in message
@@ -295,8 +298,8 @@ def test_unlisted_host_callback_error_still_raises(
 ) -> None:
     """Checks that the error does not depend on finding the sites."""
     monkeypatch.setattr("cyxla._lowering.callback_sites", lambda jaxpr: ())
-    with pytest.raises(cx.HostCallbackError, match="calls back into Python"):
-        cx.lower(with_callbacks, SHAPES)
+    with pytest.raises(HostCallbackError, match="calls back into Python"):
+        lower(with_callbacks, SHAPES)
 
 
 def test_other_not_implemented_errors_pass_through(
@@ -309,11 +312,11 @@ def test_other_not_implemented_errors_pass_through(
 
     monkeypatch.setattr(jax.export, "export", refuse)
     with pytest.raises(NotImplementedError, match="something else") as caught:
-        cx.lower(lambda x: x, SHAPES)
-    assert not isinstance(caught.value, cx.HostCallbackError)
+        lower(lambda x: x, SHAPES)
+    assert not isinstance(caught.value, HostCallbackError)
 
 
-def newton_program(debug_info: bool) -> cx.LoweredProgram:
+def newton_program(debug_info: bool) -> LoweredProgram:
     """Lowers the Hessian of a function with an unrolled loop and a linear solve."""
 
     def solve(x: jax.Array) -> jax.Array:
@@ -325,7 +328,7 @@ def newton_program(debug_info: bool) -> cx.LoweredProgram:
 
         return jnp.sum(jax.lax.fori_loop(0, 30, step, jnp.zeros(8)) ** 2)
 
-    return cx.lower(
+    return lower(
         jax.jacfwd(jax.grad(solve)),
         (jax.ShapeDtypeStruct((8,), jnp.float64),),
         custom_calls="detect",

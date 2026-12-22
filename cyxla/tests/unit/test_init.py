@@ -1,6 +1,10 @@
-"""Tests that the runtime loads without importing JAX, which only lowering needs."""
+"""Tests of the package itself: import without JAX, and the exported ABI and includes."""
+
+from pathlib import Path
 
 from conftest import run_python
+
+from cyxla import ABI_VERSION, check_abi, get_include
 
 
 def test_import_and_run_without_jax() -> None:
@@ -33,3 +37,11 @@ def test_lowering_imports_jax_when_it_is_used() -> None:
         """
     )
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_package_exports_abi_version_and_include_directories() -> None:
+    """Checks that the package exposes its ABI version and its include directories."""
+    check_abi(ABI_VERSION)
+    directories = get_include()
+    assert directories
+    assert all(Path(directory).is_dir() for directory in directories)

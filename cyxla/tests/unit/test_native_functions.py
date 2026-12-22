@@ -14,6 +14,13 @@ import pytest
 from conftest import run_python
 
 import cyxla as cx
+from cyxla._native_functions import (
+    NATIVE_ABI_VERSION,
+    NativeFunctionInfo,
+    native_call,
+    register_native_function,
+    registered_native_functions,
+)
 
 SHAPES = (jax.ShapeDtypeStruct((3,), jnp.float64),)
 """The argument of the lowered test functions."""
@@ -46,7 +53,7 @@ def natives(native_library_path: Path) -> SimpleNamespace:
         ("test.sleep", "sleep_and_count", ctypes.addressof(calls)),
         ("test.record", "record_argument", 0),
     ):
-        cx.register_native_function(name, address(library, function), state)
+        register_native_function(name, address(library, function), state)
     return SimpleNamespace(library=library, offset=offset, calls=calls)
 
 
@@ -65,12 +72,14 @@ def run(function: Any, shapes: Any = SHAPES, point: Any = POINT) -> list[np.ndar
 def test_registration_rules(natives: SimpleNamespace) -> None:
     """Checks the rules for names, the same function twice and the interface version."""
     scale = address(natives.library, "scale")
-    cx.register_native_function("test.scale", scale)
+    register_native_function("test.scale", scale)
     with pytest.raises(ValueError, match="registered with another function"):
-        cx.register_native_function("test.scale", address(natives.library, "square"))
+        register_native_function("test.scale", address(natives.library, "square"))
     with pytest.raises(ValueError, match="version 99 of the native interface"):
-        cx.register_native_function("test.new", scale, abi_version=99)
-    info = {item.name: item for item in cx.registered_native_functions()}
+        register_native_function("test.new", scale, abi_version=99)
+    register_native_function("test.scale", scale, abi_version=NATIVE_ABI_VERSION)
+    info = {item.name: item for item in registered_native_functions()}
+    assert isinstance(info["test.scale"], NativeFunctionInfo)
     assert info["test.scale"].function_address == scale
     assert info["test.scale_offset"].user_data_address == ctypes.addressof(
         natives.offset
@@ -82,7 +91,7 @@ def test_call_in_a_program(natives: SimpleNamespace) -> None:
     """Checks that a program calls the function with its attribute, and needs no allowlist."""
 
     def function(x: jax.Array) -> jax.Array:
-        return cx.native_call("test.scale", spec(), x, factor=3.0) + 1.0
+        return native_call("test.scale", spec(), x, factor=3.0) + 1.0
 
     (result,) = run(function)
     np.testing.assert_array_equal(result, 3.0 * POINT + 1.0)
@@ -90,14 +99,10 @@ def test_call_in_a_program(natives: SimpleNamespace) -> None:
 
 def test_state_of_a_function(natives: SimpleNamespace) -> None:
     """Checks that the function receives the pointer that it was registered with."""
-    (result,) = run(
-        lambda x: cx.native_call("test.scale_offset", spec(), x, factor=2.0)
-    )
+    (result,) = run(lambda x: native_call("test.scale_offset", spec(), x, factor=2.0))
     np.testing.assert_array_equal(result, 2.0 * POINT + 10.0)
     natives.offset.value = 20.0
-    (result,) = run(
-        lambda x: cx.native_call("test.scale_offset", spec(), x, factor=2.0)
-    )
+    (result,) = run(lambda x: native_call("test.scale_offset", spec(), x, factor=2.0))
     np.testing.assert_array_equal(result, 2.0 * POINT + 20.0)
     natives.offset.value = 10.0
 
@@ -106,8 +111,8 @@ def test_two_results_and_a_string_attribute(natives: SimpleNamespace) -> None:
     """Checks several arguments and results, and an attribute that is a string."""
 
     def function(x: jax.Array) -> tuple[jax.Array, jax.Array, jax.Array]:
-        total, difference = cx.native_call("test.pair", (spec(), spec()), x, 2.0 * x)
-        length = cx.native_call("test.label_length", spec((1,)), label="hello world")
+        total, difference = native_call("test.pair", (spec(), spec()), x, 2.0 * x)
+        length = native_call("test.label_length", spec((1,)), label="hello world")
         return total, difference, length
 
     total, difference, length = run(function)
@@ -120,7 +125,7 @@ def test_same_results_in_plain_jax(natives: SimpleNamespace) -> None:
     """Checks that jax.jit runs the same function through jaxlib, and agrees with cyxla."""
 
     def function(x: jax.Array) -> jax.Array:
-        return cx.native_call("test.scale", spec(), x, factor=3.0) + 1.0
+        return native_call("test.scale", spec(), x, factor=3.0) + 1.0
 
     expected = np.asarray(jax.jit(function)(POINT))
     (actual,) = run(function)
@@ -131,7 +136,7 @@ def test_empty_arrays(natives: SimpleNamespace) -> None:
     """Checks a call whose arguments and results have no elements."""
     shapes = (jax.ShapeDtypeStruct((0,), jnp.float64),)
     (result,) = run(
-        lambda x: cx.native_call("test.scale", spec((0,)), x, factor=2.0),
+        lambda x: native_call("test.scale", spec((0,)), x, factor=2.0),
         shapes,
         np.zeros(0),
     )
@@ -142,7 +147,7 @@ def test_error_message_ends_the_run(natives: SimpleNamespace) -> None:
     """Checks that a returned message is the error of the run, and the program survives."""
 
     def function(x: jax.Array) -> jax.Array:
-        failing = cx.native_call("test.fails", spec(), x, has_side_effect=True)
+        failing = native_call("test.fails", spec(), x, has_side_effect=True)
         return failing + x
 
     executable, _ = cx.compile_program(cx.lower(function, SHAPES), disk_cache=False)
@@ -155,7 +160,7 @@ def test_error_message_ends_the_run(natives: SimpleNamespace) -> None:
 def test_missing_function_and_attribute_errors(natives: SimpleNamespace) -> None:
     """Checks the messages of a call to an unknown name and of a call missing an attribute."""
     executable, _ = cx.compile_program(
-        cx.lower(lambda x: cx.native_call("test.missing", spec(), x), SHAPES),
+        cx.lower(lambda x: native_call("test.missing", spec(), x), SHAPES),
         disk_cache=False,
     )
     with pytest.raises(
@@ -164,7 +169,7 @@ def test_missing_function_and_attribute_errors(natives: SimpleNamespace) -> None
     ):
         executable.run([POINT])
     executable, _ = cx.compile_program(
-        cx.lower(lambda x: cx.native_call("test.scale", spec(), x), SHAPES),
+        cx.lower(lambda x: native_call("test.scale", spec(), x), SHAPES),
         disk_cache=False,
     )
     with pytest.raises(RuntimeError, match="needs the float64 attribute factor"):
@@ -180,9 +185,7 @@ def test_functions_run_without_the_gil(natives: SimpleNamespace) -> None:
     threads as the machine has processors and a runner of CI has two.
     """
     executable, _ = cx.compile_program(
-        cx.lower(
-            lambda x: cx.native_call("test.sleep", spec(), x, seconds=0.3), SHAPES
-        ),
+        cx.lower(lambda x: native_call("test.sleep", spec(), x, seconds=0.3), SHAPES),
         disk_cache=False,
     )
     executable.run([POINT])
@@ -206,7 +209,7 @@ def test_functions_run_without_the_gil(natives: SimpleNamespace) -> None:
 
 def test_argument_data_is_the_runtime_buffer(natives: SimpleNamespace) -> None:
     """Checks that the function sees the element type and a pointer, with no copy by cyxla."""
-    run(lambda x: cx.native_call("test.record", spec(), x))
+    run(lambda x: native_call("test.record", spec(), x))
     dtype = ctypes.c_int32.in_dll(natives.library, "last_argument_dtype").value
     assert dtype == 12
     pointer = ctypes.c_void_p.in_dll(natives.library, "last_argument_data").value
@@ -223,20 +226,20 @@ def test_calls_that_the_handler_refuses(natives: SimpleNamespace) -> None:
         "attribute name must be a string": lambda x: jax.ffi.ffi_call(target, spec())(
             x, name=np.int32(5)
         ),
-        "too many or too long attributes": lambda x: cx.native_call(
+        "too many or too long attributes": lambda x: native_call(
             "test.scale",
             spec(),
             x,
             factor=1.0,
             **many,
         ),
-        "too long attributes": lambda x: cx.native_call(
+        "too long attributes": lambda x: native_call(
             "test.scale", spec(), x, factor=1.0, **long_name
         ),
-        "scalar and string attributes only": lambda x: cx.native_call(
+        "scalar and string attributes only": lambda x: native_call(
             "test.scale", spec(), x, factor=1.0, values=np.arange(3)
         ),
-        "too many arguments or results": lambda x: cx.native_call(
+        "too many arguments or results": lambda x: native_call(
             "test.scale", spec(), *([x] * 40), factor=1.0
         ),
     }

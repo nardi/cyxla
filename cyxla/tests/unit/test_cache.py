@@ -9,14 +9,24 @@ import jax.numpy as jnp
 import ml_dtypes
 import numpy as np
 import pytest
+from jaxlib import xla_client
 
 import cyxla as cx
 from cyxla import _plugins
 from cyxla._cache import (
+    CACHE_ENVIRONMENT_VARIABLE,
+    CompileStatistics,
+    cache_directory,
+    cache_key,
+    compile_options,
+    compile_program,
     decode_lowered,
     distribution_identity,
     encode_lowered,
     executable_key,
+    library_identity,
+    load_lowered,
+    store_lowered,
 )
 
 PROGRAM = cx.LoweredProgram(code=b"\x00code\xff", text="module @x {}")
@@ -65,14 +75,14 @@ def test_malformed_files(data: bytes, message: str) -> None:
         decode_lowered(data)
 
 
-def test_store_and_load(cache_directory: Path) -> None:
+def test_store_and_load(cache_path: Path) -> None:
     """Checks that stored programs load and that a malformed file is removed."""
-    assert cx.load_lowered("missing") is None
-    cx.store_lowered("key", PROGRAMS)
-    assert cx.load_lowered("key") == PROGRAMS
-    path = cache_directory / "key.lowered"
+    assert load_lowered("missing") is None
+    store_lowered("key", PROGRAMS)
+    assert load_lowered("key") == PROGRAMS
+    path = cache_path / "key.lowered"
     path.write_bytes(b"broken")
-    assert cx.load_lowered("key") is None
+    assert load_lowered("key") is None
     assert not path.exists()
 
 
@@ -80,18 +90,24 @@ def test_cache_directory_default(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """Checks that the cache lives under the home directory without the variable."""
-    monkeypatch.delenv(cx.CACHE_ENVIRONMENT_VARIABLE)
+    monkeypatch.delenv(CACHE_ENVIRONMENT_VARIABLE)
     monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
-    assert cx.cache_directory() == tmp_path / ".cache" / "cyxla"
-    assert cx.cache_directory().is_dir()
+    assert cache_directory() == tmp_path / ".cache" / "cyxla"
+    assert cache_directory().is_dir()
 
 
 def test_cache_keys() -> None:
     """Checks that keys depend on every part, on part boundaries and on the libraries."""
-    key = cx.cache_key("jaxpr", b"options")
-    assert key == cx.cache_key("jaxpr", b"options")
-    assert key != cx.cache_key("jaxp", "roptions")
-    assert key != cx.cache_key("jaxpr", b"options", distributions=("numpy",))
+    key = cache_key("jaxpr", b"options")
+    assert key == cache_key("jaxpr", b"options")
+    assert key != cache_key("jaxp", "roptions")
+    assert key != cache_key("jaxpr", b"options", distributions=("numpy",))
+
+
+def test_library_identity_covers_the_given_distributions() -> None:
+    """Checks that a further distribution changes the identity of the libraries."""
+    assert library_identity() == library_identity(())
+    assert library_identity(("numpy",)) != library_identity()
 
 
 def test_distribution_identity() -> None:
@@ -136,6 +152,13 @@ def test_distribution_identity_of_missing_files(
     assert distribution_identity("fake") != first
 
 
+def test_compile_options_are_for_one_device() -> None:
+    """Checks that the serialized options request one replica and one partition."""
+    options = xla_client.CompileOptions.ParseFromString(compile_options())
+    assert options.num_replicas == 1
+    assert options.num_partitions == 1
+
+
 def test_executable_key_needs_a_plugin(monkeypatch: pytest.MonkeyPatch) -> None:
     """Checks that executable keys depend on the loaded plugin."""
     key = executable_key(PROGRAM)
@@ -157,28 +180,28 @@ def test_executable_key_ignores_locations() -> None:
     assert executable_key(first) == executable_key(second)
 
 
-def test_compile_program_uses_the_disk_cache(cache_directory: Path) -> None:
+def test_compile_program_uses_the_disk_cache(cache_path: Path) -> None:
     """Checks that executables are stored, loaded, and compiled again when corrupted."""
     program = cx.lower(jnp.cos, SHAPES)
-    path = cache_directory / f"{executable_key(program)}.pjrt"
+    path = cache_path / f"{executable_key(program)}.pjrt"
     path.unlink(missing_ok=True)
-    executable, statistics = cx.compile_program(program)
+    executable, statistics = compile_program(program)
     assert statistics.compiled == 1 and path.exists()
     assert executable.input_types == program.input_types
-    executable, statistics = cx.compile_program(program)
+    executable, statistics = compile_program(program)
     assert statistics.loaded == 1 and statistics.compiled == 0
     assert executable.input_types == program.input_types
     path.write_bytes(b"corrupted")
-    _, statistics = cx.compile_program(program)
+    _, statistics = compile_program(program)
     assert statistics.compiled == 1
     assert path.read_bytes() != b"corrupted"
     modified = os.stat(path).st_mtime_ns
-    _, statistics = cx.compile_program(program, disk_cache=False)
+    _, statistics = compile_program(program, disk_cache=False)
     assert statistics.compiled == 1 and os.stat(path).st_mtime_ns == modified
 
 
 def test_statistics_add() -> None:
     """Checks that statistics add field by field."""
-    first = cx.CompileStatistics(compile_seconds=1.0, compiled=1)
-    second = cx.CompileStatistics(load_seconds=0.5, loaded=2)
-    assert first.add(second) == cx.CompileStatistics(1.0, 0.5, 1, 2)
+    first = CompileStatistics(compile_seconds=1.0, compiled=1)
+    second = CompileStatistics(load_seconds=0.5, loaded=2)
+    assert first.add(second) == CompileStatistics(1.0, 0.5, 1, 2)

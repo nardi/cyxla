@@ -1,6 +1,7 @@
 """Shared fixtures: the PJRT CPU plugin, a fresh disk cache and helpers for subprocesses."""
 
 import ctypes
+import itertools
 import os
 import shutil
 import subprocess
@@ -8,6 +9,7 @@ import sys
 import textwrap
 from collections.abc import Iterator
 from pathlib import Path
+from types import FunctionType
 from typing import NamedTuple
 
 import jax
@@ -23,6 +25,10 @@ ENVIRONMENT_VARIABLES = (
     cx.PLATFORM_ENVIRONMENT_VARIABLE,
 )
 """Environment variables that change which plugin loads, cleared for the tests."""
+
+
+COUNTER = itertools.count()
+"""Numbers for target names, because the plugin keeps a registration for the whole process."""
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -43,7 +49,7 @@ def runtime(tmp_path_factory: pytest.TempPathFactory) -> Iterator[cx.RuntimeInfo
 
 
 @pytest.fixture
-def cache_directory() -> Path:
+def cache_path() -> Path:
     """Returns the disk cache directory of the session."""
     return Path(os.environ[cx.CACHE_ENVIRONMENT_VARIABLE])
 
@@ -192,3 +198,26 @@ def native_library_path(tmp_path_factory: pytest.TempPathFactory) -> Path:
         if "native_functions" in path.name and path.suffix in (".so", ".dylib", ".dll")
     ]
     return path
+
+
+def call_from_package(package: str, function: FunctionType) -> None:
+    """Calls a copy of `function` whose globals name a module of `package`.
+
+    `calling_package` reads the package of a caller from the globals of its frame.
+    """
+    module_globals = {**function.__globals__, "__name__": f"{package}.registry"}
+    FunctionType(function.__code__, module_globals, closure=function.__closure__)()
+
+
+def register_as(package: str, name: str, handler: int) -> None:
+    """Registers a target from code whose module belongs to `package`."""
+
+    def register() -> None:
+        cx.register_ffi_target(name, handler)
+
+    call_from_package(package, register)
+
+
+def new_target_name(prefix: str) -> str:
+    """Returns a target name that no earlier test used."""
+    return f"cyxla_test_{prefix}_{next(COUNTER)}"

@@ -115,7 +115,7 @@ pure Python mode.
 ## Derivatives
 
 A native function has no derivative of its own, and there are three ways to give it one,
-all tested in `tests/test_native_primitives.py`.
+all tested in `tests/unit/test_native_primitives.py`.
 
 `jax.custom_vjp` is the simplest option, because the forward pass and the backward pass
 are both calls of native functions and reverse mode needs no transpose rule.

@@ -35,6 +35,8 @@ uv run ty check
   portable to Linux, macOS and Windows.
 - `_plugins.py` finds and loads plugins, `_lowering.py` lowers functions, `_cache.py`
   implements the disk cache and `_ffi.py` registers custom call handlers.
+- `tests/unit` contains one test file for each module, and `tests/integration` contains
+  the tests that belong to no single module.
 - `tests/downstream` is a small package that builds against an installed cyxla, and
   `tests/ffi_library` is a C++ handler for the custom call tests.
 - `notebooks/colab_gpu_tests.ipynb` runs the checks on a CUDA GPU, which CI does not

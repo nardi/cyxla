@@ -13,6 +13,11 @@ import pytest
 from jax.interpreters import ad
 
 import cyxla as cx
+from cyxla._native_primitives import (
+    NativeFunctionKernel,
+    NativeKernel,
+    native_primitive,
+)
 
 SHAPES = (jax.ShapeDtypeStruct((3,), jnp.float64),)
 """The argument of the lowered test functions."""
@@ -89,14 +94,28 @@ class SquareKernel:
         return [self.square(x)], [2.0 * x * tangent]
 
 
+class PlainKernel:
+    """A kernel with the members of `NativeKernel` and no rule of differentiation."""
+
+    name = "test.primitive_plain"
+    user_data_address = 0
+
+    def __init__(self, library: ctypes.CDLL) -> None:
+        self.function_address = address(library, "square")
+
+    def result_avals(self, *argument_avals: Any, **params: Any) -> Sequence[Any]:
+        """The result has the type of the argument."""
+        return argument_avals
+
+
 @pytest.fixture(scope="module")
 def primitives(native_library_path: Path) -> SimpleNamespace:
     """Registers the functions of the test library and builds the primitives."""
     library = ctypes.CDLL(str(native_library_path))
     scale_kernel = ScaleKernel(library)
-    scale_kernel.scale = cx.native_primitive(scale_kernel)
+    scale_kernel.scale = native_primitive(scale_kernel)
     square_kernel = SquareKernel(library)
-    square_kernel.square = cx.native_primitive(square_kernel)
+    square_kernel.square = native_primitive(square_kernel)
     for name, function in (
         ("test.scale_named", "scale"),
         ("test.square_named", "square"),
@@ -121,6 +140,15 @@ def test_primitive_works_in_jit_and_in_cyxla(primitives: SimpleNamespace) -> Non
     expected = 3.0 * POINT + 1.0
     np.testing.assert_array_equal(jax.jit(function)(POINT), expected)
     np.testing.assert_array_equal(in_cyxla(function), expected)
+
+
+def test_kernel_without_optional_members(native_library_path: Path) -> None:
+    """Checks that the members of `NativeKernel` suffice for a call, but not for a derivative."""
+    kernel: NativeKernel = PlainKernel(ctypes.CDLL(str(native_library_path)))
+    square = native_primitive(kernel)
+    np.testing.assert_array_equal(in_cyxla(square), POINT**2)
+    with pytest.raises(NotImplementedError, match="test.primitive_plain"):
+        jax.jvp(square, (POINT,), (POINT,))
 
 
 def test_linear_primitive_has_forward_and_reverse_derivatives(
@@ -229,8 +257,8 @@ def test_programs_with_primitives_record_their_functions(
 def test_function_kernel_without_a_class(native_library_path: Path) -> None:
     """Checks the function form, with the rules as functions, and a kernel without rules."""
     library = ctypes.CDLL(str(native_library_path))
-    plain = cx.native_primitive(
-        cx.NativeFunctionKernel(
+    plain = native_primitive(
+        NativeFunctionKernel(
             name="test.plain_square",
             function_address=address(library, "square"),
             result_avals=lambda x: (x,),
