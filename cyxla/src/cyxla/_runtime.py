@@ -116,7 +116,7 @@ from cython.cimports.libc.string import memcpy, memset
 from numpy.typing import ArrayLike
 
 from cyxla._arguments import (
-    check_counts,
+    check_argument_count,
     empty_results,
     prepared_arguments,
     zero_arguments,
@@ -357,32 +357,42 @@ def execute(
     With `zero_copy` and a plugin that aliases host memory, the inputs' aliased buffers are
     passed and outputs are read in place. Otherwise each input is copied into a new buffer and
     each output is copied back. Each destination holds the bytes in `output_bytes` of its
-    output, and outputs with a NULL destination are dropped.
+    output, and outputs with a NULL destination are dropped. A program with `n` inputs and `m`
+    outputs needs `2 * n + m` buffer pointers. The function allocates memory for them when
+    there are more than `STACK_BUFFERS`.
     """
     if program.handle == cython.NULL:
         return -1  # pragma: no cover
     use_aliases: cython.bint = zero_copy and can_alias
-    arguments: cython.pointer[PJRT_Buffer][MAX_INPUTS]
-    created: cython.pointer[PJRT_Buffer][MAX_INPUTS]
+    stack: cython.pointer[PJRT_Buffer][STACK_BUFFERS]
+    buffers: cython.pointer[cython.pointer[PJRT_Buffer]] = stack
+    buffer_count: cython.size_t = 2 * program.num_inputs + program.num_outputs
+    if buffer_count > STACK_BUFFERS:
+        buffers = cython.cast(
+            cython.pointer[cython.pointer[PJRT_Buffer]],
+            calloc(buffer_count, cython.sizeof(cython.p_void)),
+        )
+        if buffers == cython.NULL:
+            return -1  # pragma: no cover
+    else:
+        memset(stack, 0, cython.sizeof(stack))
+    argument_list: cython.pointer[cython.pointer[PJRT_Buffer]] = buffers
+    # The buffers that this function creates and frees, which are NULL for aliased inputs.
+    created: cython.pointer[cython.pointer[PJRT_Buffer]] = buffers + program.num_inputs
+    results: cython.pointer[cython.pointer[PJRT_Buffer]] = created + program.num_inputs
+    status: cython.int = 0
     index: cython.int
     for index in range(program.num_inputs):
-        created[index] = cython.NULL
         if use_aliases:
-            arguments[index] = inputs[index].buffer
+            argument_list[index] = inputs[index].buffer
         else:
             created[index] = buffer_from_host(
                 inputs[index].host, inputs[index].type, inputs[index].size, False
             )
-            arguments[index] = created[index]
+            argument_list[index] = created[index]
             if created[index] == cython.NULL:
-                release_buffers(created, index)  # pragma: no cover
-                return -1  # pragma: no cover
+                status = -1  # pragma: no cover
 
-    results: cython.pointer[PJRT_Buffer][MAX_OUTPUTS]
-    for index in range(MAX_OUTPUTS):
-        results[index] = cython.NULL
-    result_list: cython.pointer[cython.pointer[PJRT_Buffer]] = results
-    argument_list: cython.pointer[cython.pointer[PJRT_Buffer]] = arguments
     complete: cython.pointer[PJRT_Event] = cython.NULL
     options: PJRT_ExecuteOptions
     memset(cython.address(options), 0, cython.sizeof(options))
@@ -395,9 +405,10 @@ def execute(
     run.argument_lists = cython.cast(PJRT_ArgumentLists, cython.address(argument_list))
     run.num_devices = 1
     run.num_args = program.num_inputs
-    run.output_lists = cython.address(result_list)
+    run.output_lists = cython.address(results)
     run.device_complete_events = cython.address(complete)
-    status: cython.int = check(api.PJRT_LoadedExecutable_Execute(cython.address(run)))
+    if status == 0:
+        status = check(api.PJRT_LoadedExecutable_Execute(cython.address(run)))
     if status == 0:
         status = await_event(complete)
 
@@ -430,6 +441,8 @@ def execute(
                     status = await_event(transfer.event)
         destroy_buffer(results[index])
     release_buffers(created, program.num_inputs)
+    if buffers != stack:
+        free(buffers)
     return status
 
 
@@ -750,6 +763,7 @@ class Executable:
             arguments.struct_size = PJRT_LoadedExecutable_Destroy_Args_STRUCT_SIZE
             arguments.executable = self.handle
             check(api.PJRT_LoadedExecutable_Destroy(cython.address(arguments)))
+        free(self.output_sizes)
 
     @staticmethod
     def compile(code: bytes, compile_options: bytes) -> Executable:
@@ -839,11 +853,21 @@ class Executable:
             executable.output_types = output_types(unloaded, outputs.num_outputs)
         finally:
             destroy_executable(unloaded)
+        # The array has at least one element, because `calloc` can return NULL for none.
+        executable.output_sizes = cython.cast(
+            cython.pointer[int64_t],
+            calloc(max(executable.num_outputs, 1), cython.sizeof(int64_t)),
+        )
+        if executable.output_sizes == cython.NULL:
+            raise MemoryError  # pragma: no cover
+        index: cython.int
+        for index in range(executable.num_outputs):
+            executable.output_sizes[index] = executable.output_types[index].nbytes
         return executable
 
     @property
     def output_bytes(self) -> tuple[int, ...]:
-        """The size in bytes of each output, which fills `ProgramSpec.output_bytes`."""
+        """The size in bytes of each output."""
         return tuple([output.nbytes for output in self.output_types])
 
     def run(
@@ -860,19 +884,28 @@ class Executable:
         num_inputs: cython.int = len(arguments)
         num_outputs: cython.int = self.num_outputs
         expected = self.input_types
-        check_counts(num_inputs, num_outputs, expected, MAX_INPUTS, MAX_OUTPUTS)
+        check_argument_count(num_inputs, expected)
         values = prepared_arguments(arguments, expected, CODES)
         results = empty_results(self.output_types)
         spec: ProgramSpec
         spec.handle = self.handle
         spec.num_inputs = num_inputs
         spec.num_outputs = num_outputs
-        inputs: Input[MAX_INPUTS]
-        outputs: cython.p_void[MAX_OUTPUTS]
+        spec.output_bytes = self.output_sizes
+        # Both arrays have at least one element, because `calloc` can return NULL for none.
+        inputs: cython.pointer[Input] = cython.cast(
+            cython.pointer[Input], calloc(max(num_inputs, 1), cython.sizeof(Input))
+        )
+        outputs: cython.pointer[cython.p_void] = cython.cast(
+            cython.pointer[cython.p_void],
+            calloc(max(num_outputs, 1), cython.sizeof(cython.p_void)),
+        )
+        if inputs == cython.NULL or outputs == cython.NULL:
+            free(inputs)  # pragma: no cover
+            free(outputs)  # pragma: no cover
+            raise MemoryError  # pragma: no cover
         index: cython.int
         for index in range(num_outputs):
-            spec.output_bytes[index] = results[index].nbytes
-            outputs[index] = cython.NULL
             if results[index].nbytes > 0:
                 outputs[index] = cython.cast(
                     cython.p_void, cython.cast(uintptr_t, results[index].ctypes.data)
@@ -890,7 +923,6 @@ class Executable:
                 ),
                 size,
             )
-            inputs[index].buffer = cython.NULL
             if zero_copy:
                 inputs[index].buffer = alias_buffer(
                     inputs[index].host, inputs[index].type, inputs[index].size
@@ -901,6 +933,8 @@ class Executable:
         for index in range(num_inputs):
             destroy_buffer(inputs[index].buffer)
             free_aligned(inputs[index].host)
+        free(inputs)
+        free(outputs)
         if status != 0:
             raise_last_error("PJRT_LoadedExecutable_Execute")
         return results

@@ -15,20 +15,22 @@ from cyxla._pjrt cimport (
 
 cdef enum:
     # The version of the declarations below that other extension modules compile against.
-    # It changes whenever a struct or a function signature changes, so `cyxla.check_abi`
-    # can reject a module compiled against other declarations.
-    ABI_VERSION = 5
+    # It changes whenever a struct, a function signature or the fields of a `cdef class`
+    # change, so `cyxla.check_abi` can reject a module compiled against other declarations.
+    ABI_VERSION = 6
     ALIGNMENT = 64
-    MAX_INPUTS = 8
-    MAX_OUTPUTS = 8
+    # The number of buffer pointers that `execute` stores on the stack. A program that needs
+    # more of them allocates memory in each execution.
+    STACK_BUFFERS = 24
 
 
 cdef struct ProgramSpec:
-    # An executable with its number of inputs and the size in bytes of each output.
+    # An executable with its number of inputs and the size in bytes of each output. The
+    # array `output_bytes` has `num_outputs` elements and belongs to the caller.
     PJRT_LoadedExecutable* handle
     int num_inputs
     int num_outputs
-    int64_t output_bytes[MAX_OUTPUTS]
+    const int64_t* output_bytes
 
 
 cdef struct Input:
@@ -69,6 +71,8 @@ cdef int execute(ProgramSpec* program, Input* inputs, void** outputs, bint zero_
 
 cdef class Executable:
     cdef PJRT_LoadedExecutable* handle
+    # The size in bytes of each output, in an array that the executable owns.
+    cdef int64_t* output_sizes
     cdef readonly int num_outputs
     cdef readonly tuple output_types
     cdef public object input_types

@@ -243,6 +243,21 @@ def test_run(zero_copy: bool) -> None:
     assert executable.output_bytes == (24, 8)
 
 
+@pytest.mark.parametrize("zero_copy", [True, False])
+@pytest.mark.parametrize("count", [0, 1, 8, 9, 40])
+def test_run_with_any_number_of_arrays(count: int, zero_copy: bool) -> None:
+    """Checks programs with no arrays and with more arrays than fit on the stack."""
+    shapes = [jax.ShapeDtypeStruct((index,), jnp.float64) for index in range(count)]
+    program = cx.lower(lambda *arrays: [array + 1 for array in arrays], shapes)
+    executable, _ = cx.compile_program(program, disk_cache=False)
+    results = executable.run(
+        [np.arange(float(index)) for index in range(count)], zero_copy=zero_copy
+    )
+    assert executable.output_bytes == tuple(8 * index for index in range(count))
+    for index, result in enumerate(results):
+        np.testing.assert_array_equal(result, np.arange(index) + 1.0)
+
+
 DTYPES = sorted(_runtime.DTYPES.values(), key=str)
 """Every dtype that buffers can hold."""
 
@@ -317,32 +332,12 @@ def test_run_errors() -> None:
     """Checks the errors of too many arguments, of unsupported dtypes and of bad sizes."""
     program = cx.lower(jnp.sin, (jax.ShapeDtypeStruct((3,), jnp.float64),))
     executable = Executable.compile(program.code, cx.compile_options())
-    with pytest.raises(ValueError, match="at most 8 arguments and returns at most 8"):
+    with pytest.raises(RuntimeError, match="supplied 9 arguments"):
         executable.run([np.zeros(3)] * 9)
     with pytest.raises(TypeError, match="Argument 0 has the dtype <U1"):
         executable.run([np.array(["a"])])
     with pytest.raises(RuntimeError, match="PJRT_LoadedExecutable_Execute"):
         executable.run([np.zeros(2)], zero_copy=False)
-
-
-def test_too_many_outputs() -> None:
-    """Checks that a program with more outputs than the runtime returns is refused."""
-    shapes = (jax.ShapeDtypeStruct((2,), jnp.float64),)
-    program = cx.lower(lambda x: (x,) * 9, shapes)
-    executable, _ = cx.compile_program(program, disk_cache=False)
-    assert executable.num_outputs == 9
-    with pytest.raises(ValueError, match="returns at most 8 outputs, not 1 and 9"):
-        executable.run([np.zeros(2)])
-
-
-def test_most_outputs() -> None:
-    """Checks that a program with as many outputs as the runtime allows runs."""
-    shapes = (jax.ShapeDtypeStruct((2,), jnp.float64),)
-    program = cx.lower(lambda x: tuple(x + index for index in range(8)), shapes)
-    executable, _ = cx.compile_program(program, disk_cache=False)
-    results = executable.run([np.array([1.0, 2.0])])
-    assert len(results) == 8
-    np.testing.assert_array_equal(results[7], [8.0, 9.0])
 
 
 def test_unsupported_output_type() -> None:

@@ -37,8 +37,8 @@ cyxla.check_abi(ABI_VERSION)
 
 `check_abi` rejects a module that was compiled against declarations of another cyxla
 version. Cython checks the signatures of shared functions itself, but not the layout of
-structs such as `ProgramSpec`. `ABI_VERSION` is incremented whenever a declaration
-changes.
+structs such as `ProgramSpec`. `ABI_VERSION` is incremented whenever a declared struct,
+enum, function signature or field of a `cdef class` such as `Executable` changes.
 
 A downstream package lists `cyxla` in `build-system.requires`, pinned to a narrow range,
 because a new version may change the declarations.

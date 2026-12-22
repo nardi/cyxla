@@ -50,8 +50,8 @@ uv run presmod check
 
 ## Conventions
 
-- Bump `ABI_VERSION` in `_runtime.pxd` whenever a declared struct, enum or function
-  signature changes.
+- Bump `ABI_VERSION` in `_runtime.pxd` whenever a declared struct, enum, function
+  signature or field of a `cdef class` changes.
 - Ruff formats and lints the code, and `ty` type-checks it. Avoid inheritance, prefer
   protocols and plain functions, and use `match` statements where they replace chains of
   conditions.

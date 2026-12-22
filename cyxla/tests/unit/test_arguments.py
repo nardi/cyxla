@@ -36,13 +36,12 @@ def test_lossy_conversion_and_wrong_size_are_refused() -> None:
         _arguments.as_input(np.ones(2), FLOAT32_VECTOR, 0, SUPPORTED)
 
 
-def test_counts_are_checked_against_the_limits_and_the_types() -> None:
-    """Checks the errors for too many arguments or outputs and for a wrong count."""
-    _arguments.check_counts(1, 1, [FLOAT32_VECTOR], 8, 8)
-    with pytest.raises(ValueError, match="at most 2 arguments and returns at most 1"):
-        _arguments.check_counts(3, 1, None, 2, 1)
+def test_argument_count_matches_the_types() -> None:
+    """Checks the error for a wrong count, which needs known argument types."""
+    _arguments.check_argument_count(1, [FLOAT32_VECTOR])
+    _arguments.check_argument_count(3, None)
     with pytest.raises(ValueError, match="takes 1 arguments, not 2"):
-        _arguments.check_counts(2, 1, [FLOAT32_VECTOR], 8, 8)
+        _arguments.check_argument_count(2, [FLOAT32_VECTOR])
 
 
 def test_results_and_zero_arguments_follow_the_types() -> None:

@@ -23,8 +23,6 @@ from cyxla._pjrt cimport (
 from cyxla._runtime cimport (
     ABI_VERSION,
     ALIGNMENT,
-    MAX_INPUTS,
-    MAX_OUTPUTS,
     Executable,
     Input,
     ProgramSpec,
