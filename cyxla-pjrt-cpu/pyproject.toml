@@ -28,3 +28,7 @@ cpu = "cyxla_pjrt_cpu"
 requires = []
 build-backend = "backend"
 backend-path = ["."]
+
+[tool.presmod]
+package = "cyxla_pjrt_cpu"
+test-root = "tests/unit"

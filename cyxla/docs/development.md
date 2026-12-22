@@ -22,6 +22,7 @@ comment are run as tests too.
 uv run ruff check
 uv run ruff format --check
 uv run ty check
+uv run presmod check
 ```
 
 ## Layout
@@ -49,6 +50,8 @@ uv run ty check
 - Ruff formats and lints the code, and `ty` type-checks it. Avoid inheritance, prefer
   protocols and plain functions, and use `match` statements where they replace chains of
   conditions.
+- `presmod` checks that each module defines `__all__`, and that one test file with the
+  name of the module demonstrates every item in it.
 - The Cython code uses the pure Python syntax, and the functions that are visible to
   Python have type stubs.
 

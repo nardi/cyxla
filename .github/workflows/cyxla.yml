@@ -122,6 +122,9 @@ jobs:
       - name: Type check
         run: uv run --no-sync ty check
 
+      - name: Check the presentable modules convention
+        run: uv run --no-sync presmod check
+
   wheels:
     runs-on: ${{ matrix.os }}
     strategy:

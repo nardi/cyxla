@@ -233,6 +233,7 @@ build = [
 ]
 dev = [
     { name = "markdown-pytest" },
+    { name = "presmod" },
     { name = "pytest" },
     { name = "pytest-cov" },
     { name = "ruff" },
@@ -267,6 +268,7 @@ build = [
 ]
 dev = [
     { name = "markdown-pytest", specifier = ">=0.6.6" },
+    { name = "presmod", specifier = ">=0.2.0" },
     { name = "pytest", specifier = ">=9.1.0" },
     { name = "pytest-cov", specifier = ">=7" },
     { name = "ruff", specifier = ">=0.15.17" },
@@ -1549,6 +1551,21 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/bf/db/7fc19e6f2dc92a966727031389fc2e08b558f0f25eb7403c1119ad4713cd/pluggy-1.7.0.tar.gz", hash = "sha256:d1eaa46ebb595891b860ab086b4d09c8588af65ebd4361b8e8f4bb8920b90ba8", size = 123304, upload-time = "2026-10-15T09:50:58.343Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/40/9e/2b38731e0fc536806f16490e1a12d7f0dc2a1235aa8cc07bcc75416a7daa/pluggy-1.7.0-py3-none-any.whl", hash = "sha256:7dd7b0d8832ba3cb632c306926ded123429211b83641b35dc5c41ad2d34f9bec", size = 27082, upload-time = "2026-10-15T09:50:56.808Z" },
+]
+
+[[package]]
+name = "presmod"
+version = "0.2.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/c8/47/db24e6b64b33a8966bcc81db91923d7d2c1b83fa460f6130282d9e67ae9e/presmod-0.2.0.tar.gz", hash = "sha256:77d8ac969c509e45333b2d4729abdcbed450c27624080e440430b56bda38b093", size = 397180, upload-time = "2026-12-22T02:21:38.618Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/ef/75/7b0fa6d5dffceba31c2c2c204ebc9ddd6be6d103337291cb29d7d431f21a/presmod-0.2.0-py3-none-macosx_10_12_x86_64.whl", hash = "sha256:03c34664fce624ca8edeeb48910b4a651671fe5440bad111be8693bdd53a9af3", size = 3739839, upload-time = "2026-12-22T02:21:24.947Z" },
+    { url = "https://files.pythonhosted.org/packages/93/93/4d2163c40cd084cd99f5404291ce63c566ec5c761a9b2c5b5e9fe0d38c0a/presmod-0.2.0-py3-none-macosx_11_0_arm64.whl", hash = "sha256:be180c53f8a4be36a01a8bcfe295cf01714363e89798771255329d4f260311f2", size = 3543709, upload-time = "2026-12-22T02:21:27.001Z" },
+    { url = "https://files.pythonhosted.org/packages/41/78/f6f95acebddc32e5fa3476b68166ed477b49696d5686231d49c52bd68887/presmod-0.2.0-py3-none-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:726f27fa62e93946c97a857a4c19e8bb7826c9fe24d333c9866d3782377de053", size = 3749354, upload-time = "2026-12-22T02:21:28.719Z" },
+    { url = "https://files.pythonhosted.org/packages/00/04/a22c6f8e5ee4d27a6ef4e4f6136071a5c11aaf6ebc8ffe96df326667a0dc/presmod-0.2.0-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:5d2e8d6db7b3ca3bd4c2b0ac4ae5817acdf2732c2c20b68170889dc0424fb207", size = 3947919, upload-time = "2026-12-22T02:21:30.767Z" },
+    { url = "https://files.pythonhosted.org/packages/5e/b0/d9f282de6d899daa1d6b32fc21a49e744932a579d24f929e143f71b99db9/presmod-0.2.0-py3-none-musllinux_1_2_aarch64.whl", hash = "sha256:d4680033b5a81c4b26261775aa79fc3ed5ece45d1fd9d3698fccdb3a4351774d", size = 3771868, upload-time = "2026-12-22T02:21:32.708Z" },
+    { url = "https://files.pythonhosted.org/packages/b3/e4/77122e9e83329d9106d8f7e8ab0e5778e0866db654f8a9130db6a8bd081d/presmod-0.2.0-py3-none-musllinux_1_2_x86_64.whl", hash = "sha256:1d5089a4bedaec39d43176c7276eb5fe24d30c510ac8b04a6a285b68e4cacf77", size = 4022076, upload-time = "2026-12-22T02:21:34.737Z" },
+    { url = "https://files.pythonhosted.org/packages/7a/44/b95a98af798f451df69fb2e54a440fa30264b0efa95ea6a1544184e46473/presmod-0.2.0-py3-none-win_amd64.whl", hash = "sha256:d8b9997ad5c24b85132486222acaa5460abaf0f4c9ff6db62f4cc88a04b021dc", size = 3957374, upload-time = "2026-12-22T02:21:36.589Z" },
 ]
 
 [[package]]

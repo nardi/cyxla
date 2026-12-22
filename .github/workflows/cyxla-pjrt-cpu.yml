@@ -40,6 +40,9 @@ jobs:
       - name: Test the backend and the build script
         run: uv run --no-project --python 3.13 --with pytest pytest tests
 
+      - name: Check the presentable modules convention
+        run: uvx presmod@0.2.0 check
+
   library:
     strategy:
       fail-fast: false
