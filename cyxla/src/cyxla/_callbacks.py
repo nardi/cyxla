@@ -28,6 +28,9 @@ from numpy.typing import ArrayLike
 
 from cyxla import _native, _native_functions
 
+__all__ = ["CallbackHandle"]
+
+
 PYTHON_CALLBACK = "cyxla.python_callback"
 """The name of the native function that programs with callbacks call."""
 

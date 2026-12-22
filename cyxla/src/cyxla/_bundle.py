@@ -20,6 +20,9 @@ from typing import Any, NamedTuple
 
 import numpy as np
 
+__all__ = ["Bundle", "BundleError", "BundleWriter"]
+
+
 MAGIC = b"CYXLABND"
 """First bytes of a bundle."""
 

@@ -1,4 +1,4 @@
-# The operating system calls of `_platform.h`, which only `_runtime` uses.
+"""The operating system calls of `_platform.h` that the runtime module uses."""
 
 
 cdef extern from "_platform.h" nogil:

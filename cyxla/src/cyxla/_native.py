@@ -3,8 +3,8 @@
 `handle_call` is an XLA FFI handler. A program calls the target `cyxla_native_function` with
 the attribute `name`, and the handler finds the function that was registered under that name
 and passes it the buffers of the call. See `cyxla/native.h` for the interface of a function.
-The module registers one function itself, `cyxla.python_callback`, which runs the Python
-callbacks of programs that were lowered with `host_callbacks=True`.
+The module registers one function itself, under the name `"cyxla.python_callback"`. This
+function runs the Python callbacks of programs that were lowered with `host_callbacks=True`.
 
 The table of functions is replaced as a whole when a function is registered, and the old
 table is never freed. The handler reads the table without the GIL and without a lock, so
@@ -28,26 +28,6 @@ from cython.cimports.cyxla._ffi_api import (
     XLA_FFI_Metadata_Extension,
     XLA_FFI_Scalar,
 )
-from cython.cimports.cyxla._native import (
-    ATTRIBUTE_NAME_SIZE,
-    ATTRIBUTE_NAMES_SIZE,
-    MAX_ARRAYS,
-    MAX_ATTRIBUTES,
-    MESSAGE_SIZE,
-    NATIVE_ABI_VERSION,
-    NATIVE_ATTRIBUTE_SCALAR,
-    NATIVE_ATTRIBUTE_STRING,
-    NATIVE_U64,
-    NativeArray,
-    NativeAttribute,
-    NativeEntry,
-    NativeFunction,
-    entries,
-    entry_count,
-    native_find_attribute,
-    native_size,
-    registration_hook,
-)
 from cython.cimports.cyxla._platform import (
     THREAD_MESSAGE_SIZE,
     cyxla_thread_message,
@@ -55,6 +35,8 @@ from cython.cimports.cyxla._platform import (
 from cython.cimports.libc.stdint import int64_t
 from cython.cimports.libc.stdio import snprintf
 from cython.cimports.libc.string import memcmp, memcpy, memset, strlen
+
+__all__ = []
 
 
 @cython.cfunc

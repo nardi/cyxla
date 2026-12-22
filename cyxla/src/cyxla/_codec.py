@@ -12,6 +12,8 @@ import types
 import typing
 from typing import Any, get_args, get_origin, get_type_hints
 
+__all__ = ["decode_record", "encode_record"]
+
 
 def encode_record(value: Any) -> Any:
     """Returns a record as JSON-compatible values.

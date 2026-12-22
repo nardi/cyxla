@@ -129,6 +129,16 @@ from cyxla._types import (
     refuse_callbacks,
 )
 
+__all__ = [
+    "abi_version",
+    "error_info",
+    "Executable",
+    "is_initialized",
+    "raise_last_error",
+    "runtime_info",
+]
+
+
 MINIMUM_API_MINOR_VERSION = 111
 """Oldest minor version of the PJRT C API that the runtime supports."""
 
