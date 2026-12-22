@@ -33,6 +33,7 @@ setup = ["--vsenv"]
 [dependency-groups]
 dev = [
     "markdown-pytest>=0.6.6",
+    "presmod>=0.2.0",
     "pytest>=9.1.0",
     "pytest-cov>=7",
     "ruff>=0.15.17",
@@ -96,3 +97,17 @@ select = ["E4", "E7", "E9", "F", "I"]
 [tool.ty.src]
 # The Cython modules are checked through their `.pyi` stubs.
 exclude = ["src/cyxla/_runtime.py", "src/cyxla/_native.py", "tests/downstream/src"]
+
+[tool.presmod]
+package = "cyxla"
+test-root = "tests/unit"
+
+[tool.presmod.lint.per-path-rules]
+# `__init__.pxd` cimports C declarations. A Python `__all__` cannot list them, because
+# `from module import *` fails for a name that exists only in C.
+"src/cyxla/__init__.py" = { PMS002 = "off" }
+# Every declaration in these files is for the other modules of the package. presmod does not
+# resolve the names in a `cdef extern` block, so an `__all__` with them fails `PMI003`.
+"src/cyxla/_ffi_api.pxd" = { PMI001 = "off" }
+"src/cyxla/_pjrt.pxd" = { PMI001 = "off" }
+"src/cyxla/_platform.pxd" = { PMI001 = "off" }
