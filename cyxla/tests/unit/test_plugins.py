@@ -9,9 +9,13 @@ from conftest import SampleLibraries, run_python
 import cyxla as cx
 from cyxla import _plugins
 from cyxla._plugins import (
+    PLATFORM_ENVIRONMENT_VARIABLE,
+    PLUGIN_ENVIRONMENT_VARIABLE,
+    PluginModule,
     available_plugins,
     entry_point_plugins,
     find_plugin,
+    initialize,
     jax_gpu_plugins,
     namespace_directories,
     nvidia_libraries,
@@ -71,9 +75,15 @@ def test_the_cpu_plugin_is_installed() -> None:
     assert find_plugin() == plugin
 
 
+def test_later_initialization_keeps_the_first_plugin() -> None:
+    """Checks that a second call returns the details of the loaded plugin."""
+    assert initialize(Path("/plugins/libother.so")) == cx.runtime_info()
+
+
 def test_entry_points(monkeypatch: pytest.MonkeyPatch) -> None:
     """Checks that entry points become plugins and that broken ones are skipped."""
-    points = [FakeEntryPoint("fake", FakeModule), FakeEntryPoint("broken", None)]
+    module: PluginModule = FakeModule()
+    points = [FakeEntryPoint("fake", module), FakeEntryPoint("broken", None)]
     monkeypatch.setattr(importlib.metadata, "entry_points", lambda group: points)
     with pytest.warns(RuntimeWarning, match="entry point broken: broken"):
         (plugin,) = entry_point_plugins()
@@ -140,13 +150,13 @@ def test_find_plugin(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(_plugins, "available_plugins", lambda: plugins)
     assert find_plugin() == CPU
     assert find_plugin("cuda") == CUDA
-    monkeypatch.setenv(cx.PLATFORM_ENVIRONMENT_VARIABLE, "tpu")
+    monkeypatch.setenv(PLATFORM_ENVIRONMENT_VARIABLE, "tpu")
     assert find_plugin() == TPU
     with pytest.raises(
         RuntimeError, match="platform rocm is installed. Installed: cpu"
     ):
         find_plugin("rocm")
-    monkeypatch.delenv(cx.PLATFORM_ENVIRONMENT_VARIABLE)
+    monkeypatch.delenv(PLATFORM_ENVIRONMENT_VARIABLE)
     plugins = (cx.Plugin(platform="metal", path=Path("m.so"), source="test"),)
     assert find_plugin().platform == "metal"
     plugins = ()
@@ -154,11 +164,11 @@ def test_find_plugin(monkeypatch: pytest.MonkeyPatch) -> None:
         find_plugin()
     with pytest.raises(RuntimeError, match="Installed: none"):
         find_plugin("cpu")
-    monkeypatch.setenv(cx.PLUGIN_ENVIRONMENT_VARIABLE, "/plugins/libpjrt.so")
+    monkeypatch.setenv(PLUGIN_ENVIRONMENT_VARIABLE, "/plugins/libpjrt.so")
     assert find_plugin() == cx.Plugin(
         platform="cpu",
         path=Path("/plugins/libpjrt.so"),
-        source=cx.PLUGIN_ENVIRONMENT_VARIABLE,
+        source=PLUGIN_ENVIRONMENT_VARIABLE,
         create_options={"asynchronous": False, "cpu_device_count": 1},
     )
     assert find_plugin("tpu").create_options == {}
@@ -198,6 +208,6 @@ def test_initialize_by_path_and_record(sample_libraries: SampleLibraries) -> Non
 
         assert cx.initialize().platform == "cpu"
         """,
-        {cx.PLUGIN_ENVIRONMENT_VARIABLE: path},
+        {PLUGIN_ENVIRONMENT_VARIABLE: path},
     )
     assert result.returncode == 0, result.stderr

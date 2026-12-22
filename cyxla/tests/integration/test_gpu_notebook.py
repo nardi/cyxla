@@ -18,7 +18,7 @@ from conftest import ENVIRONMENT_VARIABLES, without_coverage
 
 import cyxla as cx
 
-NOTEBOOK = Path(__file__).parents[1] / "notebooks" / "colab_gpu_tests.ipynb"
+NOTEBOOK = Path(__file__).parents[2] / "notebooks" / "colab_gpu_tests.ipynb"
 """The notebook that Colab opens."""
 
 CHECKS_FILE = "gpu_checks.py"

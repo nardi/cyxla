@@ -2,7 +2,6 @@
 
 import ctypes
 import importlib
-import itertools
 import sys
 import types
 from collections.abc import Callable
@@ -13,20 +12,25 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
-from conftest import run_python
+from conftest import call_from_package, new_target_name, register_as, run_python
 from jaxlib import xla_client
 
 import cyxla as cx
 from cyxla import _ffi, _runtime
+from cyxla._ffi import (
+    MIRROR_ENVIRONMENT_VARIABLE,
+    mirror_by_default,
+    mirror_jax_registrations,
+    register_ffi_target,
+    register_jax_targets,
+    target_provider,
+)
 
 MATRIX = np.random.default_rng(0).normal(size=(4, 4))
 """A fixed square matrix that is almost surely invertible."""
 
 SYMMETRIC = MATRIX @ MATRIX.T + 4 * np.eye(4)
 """A fixed symmetric positive definite matrix."""
-
-COUNTER = itertools.count()
-"""Numbers for target names, because the plugin keeps a registration for the whole process."""
 
 LINEAR_ALGEBRA: dict[str, tuple[Callable[[Any], Any], np.ndarray]] = {
     "cholesky": (jnp.linalg.cholesky, SYMMETRIC),
@@ -84,7 +88,7 @@ def test_jax_targets_are_registered() -> None:
     names = {name for platform, name in _ffi.targets if platform == "cpu"}
     assert {"lapack_dpotrf_ffi", "lapack_dgetrf_ffi", "lapack_dgesdd_ffi"} <= names
     assert _runtime.supports_ffi()
-    assert cx.register_jax_targets() == 0
+    assert register_jax_targets() == 0
 
 
 def test_cached_executables_run_in_a_fresh_process() -> None:
@@ -171,18 +175,18 @@ def test_lowering_names_custom_calls() -> None:
 
 def test_registered_target_runs(ffi_library: ctypes.CDLL) -> None:
     """Checks that a handler of another library works once it is registered."""
-    name = f"cyxla_test_scale_{next(COUNTER)}"
+    name = new_target_name("scale")
     handler = ffi_library.scale_handler()
-    cx.register_ffi_target(name, handler)
-    cx.register_ffi_target(name, handler, platform="Host")
+    register_ffi_target(name, handler)
+    register_ffi_target(name, handler, platform="Host")
     np.testing.assert_array_equal(run_scale(scale_program(name)), [1.0, 4.0, 7.0, 10.0])
     with pytest.raises(ValueError, match="registered with another handler"):
-        cx.register_ffi_target(name, handler + 8)
+        register_ffi_target(name, handler + 8)
 
 
 def test_unregistered_target_explains_registration() -> None:
     """Checks the error for a typed target that nobody registered."""
-    program = scale_program(f"cyxla_test_missing_{next(COUNTER)}")
+    program = scale_program(new_target_name("missing"))
     with pytest.raises(
         RuntimeError, match="No FFI handler registered for cyxla_test_missing"
     ):
@@ -213,7 +217,7 @@ def test_mirror_is_installed_when_cyxla_is_imported() -> None:
     """Checks that importing cyxla mirrors JAX's registrations and that a second call is a no-op."""
     mirrored = xla_client.register_custom_call_target
     assert _ffi.jax_registration is not None and mirrored is not _ffi.jax_registration
-    cx.mirror_jax_registrations()
+    mirror_jax_registrations()
     assert xla_client.register_custom_call_target is mirrored
 
 
@@ -228,7 +232,7 @@ def test_mirror_can_be_turned_off() -> None:
         assert xla_client.register_custom_call_target is original
         assert _ffi.jax_registration is None
         """
-    assert run_python(code, {cx.MIRROR_ENVIRONMENT_VARIABLE: "0"}).returncode == 0
+    assert run_python(code, {MIRROR_ENVIRONMENT_VARIABLE: "0"}).returncode == 0
     mirrored = code.replace("is original", "is not original").replace(
         "is None", "is not None"
     )
@@ -237,13 +241,13 @@ def test_mirror_can_be_turned_off() -> None:
 
 def test_mirror_registers_what_libraries_register(ffi_library: ctypes.CDLL) -> None:
     """Checks that `jax.ffi.register_ffi_target` also reaches the plugin."""
-    name = f"cyxla_test_mirror_{next(COUNTER)}"
+    name = new_target_name("mirror")
     capsule = jax.ffi.pycapsule(ctypes.CFUNCTYPE(None)(ffi_library.scale_handler()))
     jax.ffi.register_ffi_target(name, capsule, platform="cpu")
     np.testing.assert_array_equal(run_scale(scale_program(name)), [1.0, 4.0, 7.0, 10.0])
     traits = xla_client.CustomCallTargetTraits.COMMAND_BUFFER_COMPATIBLE
     xla_client.register_custom_call_target(
-        f"cyxla_test_traits_{next(COUNTER)}", capsule, "cuda", 1, traits
+        new_target_name("traits"), capsule, "cuda", 1, traits
     )
     assert any(
         target.traits & _ffi.COMMAND_BUFFER_COMPATIBLE
@@ -254,10 +258,10 @@ def test_mirror_registers_what_libraries_register(ffi_library: ctypes.CDLL) -> N
 def test_mirror_skips_what_the_plugin_cannot_run(ffi_library: ctypes.CDLL) -> None:
     """Checks that untyped handlers and handlers with several stages are not mirrored."""
     capsule = jax.ffi.pycapsule(ctypes.CFUNCTYPE(None)(ffi_library.scale_handler()))
-    untyped = f"cyxla_test_untyped_{next(COUNTER)}"
+    untyped = new_target_name("untyped")
     xla_client.register_custom_call_target(untyped, capsule, "cpu", 0)
     assert ("cpu", untyped) not in _ffi.targets
-    staged = f"cyxla_test_staged_{next(COUNTER)}"
+    staged = new_target_name("staged")
     with pytest.warns(UserWarning, match="runs only the execute stage"):
         jax.ffi.register_ffi_target(
             staged, {"execute": capsule, "prepare": capsule}, platform="cpu"
@@ -284,8 +288,8 @@ def test_handler_forms(ffi_library: ctypes.CDLL) -> None:
 
 def test_targets_wait_for_their_platform() -> None:
     """Checks that a target for another platform is kept and not given to this plugin."""
-    name = f"cyxla_test_waiting_{next(COUNTER)}"
-    cx.register_ffi_target(name, 4096, platform="gpu", command_buffer_compatible=True)
+    name = new_target_name("waiting")
+    register_ffi_target(name, 4096, platform="gpu", command_buffer_compatible=True)
     assert ("cuda", name) in _ffi.targets
     assert ("cuda", name) not in _ffi.applied
     assert _ffi.platform_key("Host") == "cpu"
@@ -302,7 +306,7 @@ def test_registration_without_a_runtime_or_support(
         assert _ffi.apply_targets() == 0
     with monkeypatch.context() as patch:
         patch.setattr(_runtime, "supports_ffi", lambda: False)
-        assert cx.register_jax_targets() == 0
+        assert register_jax_targets() == 0
 
 
 def test_jax_targets_skip_missing_modules(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -318,7 +322,7 @@ def test_jax_targets_skip_missing_modules(monkeypatch: pytest.MonkeyPatch) -> No
 def test_jax_targets_of_another_platform_wait() -> None:
     """Checks that registering the handlers of jaxlib for a GPU platform keeps them waiting."""
     names = {name for name, *_ in _ffi.jax_targets("cuda")}
-    assert cx.register_jax_targets("cuda") >= 0
+    assert register_jax_targets("cuda") >= 0
     assert all(("cuda", name) in _ffi.targets for name in names)
     assert not any(("cuda", name) in _ffi.applied for name in names)
 
@@ -507,3 +511,59 @@ def test_callback_handlers_of_jaxlib_are_not_mirrored() -> None:
         RuntimeError, match="No FFI handler registered for xla_ffi_python_cpu_callback"
     ):
         cx.compile_program(program, disk_cache=False)
+
+
+def test_provider_is_the_package_of_the_caller(ffi_library: ctypes.CDLL) -> None:
+    """Checks that the package of the registering code is the provider of a target."""
+    name = new_target_name("provider")
+    register_as("pytest", name, ffi_library.scale_handler())
+    assert target_provider(name) == "pytest"
+    assert target_provider(new_target_name("unknown")) is None
+
+
+def test_provider_of_a_library_that_registers_through_jax(
+    ffi_library: ctypes.CDLL,
+) -> None:
+    """Checks that the mirror of JAX's registrations finds the library behind the call."""
+    name = new_target_name("through_jax")
+    capsule = jax.ffi.pycapsule(ctypes.CFUNCTYPE(None)(ffi_library.scale_handler()))
+
+    def register() -> None:
+        jax.ffi.register_ffi_target(name, capsule, platform="cpu")
+
+    call_from_package("pytest", register)
+    assert target_provider(name) == "pytest"
+
+
+def test_registration_from_a_script_has_no_provider(ffi_library: ctypes.CDLL) -> None:
+    """Checks that code in `__main__` does not name a package."""
+    name = new_target_name("script")
+    register_as("__main__", name, ffi_library.scale_handler())
+    assert target_provider(name) is None
+
+
+def test_registration_without_a_package_in_the_stack(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Checks that a stack made of plumbing only names no provider."""
+    packages = set()
+    frame = sys._getframe()
+    while frame is not None:
+        packages.add(str(frame.f_globals.get("__name__", "")).partition(".")[0])
+        frame = frame.f_back
+    monkeypatch.setattr(_ffi, "PASSTHROUGH_PACKAGES", frozenset(packages))
+    assert _ffi.calling_package() is None
+
+
+def test_environment_variable_turns_the_mirror_off(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Checks that `mirror_by_default` reads the environment variable."""
+    calls: list[str] = []
+    monkeypatch.setattr(_ffi, "mirror_jax_registrations", lambda: calls.append("on"))
+    monkeypatch.setenv(MIRROR_ENVIRONMENT_VARIABLE, "0")
+    mirror_by_default()
+    assert calls == []
+    monkeypatch.delenv(MIRROR_ENVIRONMENT_VARIABLE)
+    mirror_by_default()
+    assert calls == ["on"]
