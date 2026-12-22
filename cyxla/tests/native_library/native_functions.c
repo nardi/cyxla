@@ -1,5 +1,8 @@
 /* Native functions for the tests of cyxla. */
 
+/* `time.h` declares `nanosleep` in strict C11 mode only if this macro is defined. */
+#define _POSIX_C_SOURCE 200809L
+
 #include <math.h>
 #include <stdint.h>
 #include <string.h>
