@@ -5,6 +5,8 @@ from collections.abc import Sequence
 
 from cyxla import _plugins
 
+__all__ = ["main"]
+
 
 def main(arguments: Sequence[str] | None = None) -> int:
     """Prints the installed plugins and, with `--load`, the runtime of the chosen one."""

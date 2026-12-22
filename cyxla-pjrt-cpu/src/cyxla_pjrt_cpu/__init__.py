@@ -7,6 +7,8 @@ below. The module does not import cyxla, so it has no dependencies.
 import sys
 from pathlib import Path
 
+__all__ = ["CREATE_OPTIONS", "PLATFORM", "library_path"]
+
 PLATFORM = "cpu"
 """Platform that the plugin reports, which is also the JAX lowering platform."""
 

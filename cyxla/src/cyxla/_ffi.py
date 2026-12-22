@@ -18,6 +18,16 @@ from typing import Any, NamedTuple
 
 from cyxla import _runtime
 
+__all__ = [
+    "mirror_by_default",
+    "MIRROR_ENVIRONMENT_VARIABLE",
+    "mirror_jax_registrations",
+    "register_ffi_target",
+    "register_jax_targets",
+    "target_provider",
+]
+
+
 COMMAND_BUFFER_COMPATIBLE = 1
 """Handler trait that allows capturing the handler into a GPU command buffer."""
 

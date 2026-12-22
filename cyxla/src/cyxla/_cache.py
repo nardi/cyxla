@@ -26,6 +26,23 @@ from cyxla._lowering import LoweredProgram
 from cyxla._runtime import Executable
 from cyxla._types import ArrayType, refuse_callbacks
 
+__all__ = [
+    "cache_directory",
+    "CACHE_ENVIRONMENT_VARIABLE",
+    "cache_key",
+    "compile_options",
+    "compile_program",
+    "CompileStatistics",
+    "decode_lowered",
+    "distribution_identity",
+    "encode_lowered",
+    "executable_key",
+    "library_identity",
+    "load_lowered",
+    "store_lowered",
+]
+
+
 CACHE_ENVIRONMENT_VARIABLE = "CYXLA_CACHE_DIR"
 """Environment variable with the directory of the disk cache."""
 

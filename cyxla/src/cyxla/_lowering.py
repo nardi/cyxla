@@ -9,6 +9,20 @@ import numpy as np
 from cyxla import _plugins, _runtime, _targets
 from cyxla._types import ArrayType
 
+__all__ = [
+    "array_type",
+    "callback_sites",
+    "CallbackSite",
+    "host_callback_message",
+    "HostCallbackError",
+    "jax_platform_name",
+    "lower",
+    "LoweredProgram",
+    "lowering_platform",
+    "placement_platform",
+]
+
+
 if TYPE_CHECKING:
     import jax
 
@@ -256,7 +270,7 @@ def lower(
     With `host_callbacks=True` the function may call back into Python, through
     `jax.debug.callback`, `jax.pure_callback` and `jax.experimental.io_callback`. JAX cannot
     export such a function, so cyxla first rewrites its jaxpr: every callback becomes a call
-    of the built-in native function `cyxla.python_callback`, which takes the GIL and runs
+    of the built-in native function `"cyxla.python_callback"`, which takes the GIL and runs
     the callback. The program only works in this process, since it refers to the callbacks
     by a number. Ordered callbacks (`ordered=True`) are not supported, and neither are other
     platforms than the CPU.
