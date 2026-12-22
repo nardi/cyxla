@@ -5,20 +5,26 @@ A program contains a custom call when a JAX primitive lowers to one. The linear 
 libraries add their own through `jax.ffi`. A PJRT plugin is a separate build of XLA that does
 not know any of them, so each handler has to be registered with the plugin by name before a
 program compiles. The plugin accepts typed FFI handlers only, and only their `execute` stage.
+
+The metadata of a handler contains the version of the XLA FFI API that it was compiled with.
+XLA refuses a handler that is newer than itself, but the plugin does not return this error.
+The module therefore compares the versions before it registers a handler.
 """
 
 import contextlib
 import ctypes
 import importlib
+import importlib.metadata
 import os
 import sys
 import warnings
 from collections.abc import Callable, Mapping
 from typing import Any, NamedTuple
 
-from cyxla import _runtime
+from cyxla import _native, _runtime
 
 __all__ = [
+    "explain_refusal",
     "mirror_by_default",
     "MIRROR_ENVIRONMENT_VARIABLE",
     "mirror_jax_registrations",
@@ -65,6 +71,9 @@ the handler crashes the process. Leaving them unregistered turns that into an er
 compile time.
 """
 
+VERSION_PROBE_TARGET = "cyxla_version_probe"
+"""Target name with which `read_plugin_version` registers a handler. No program calls it."""
+
 PASSTHROUGH_PACKAGES = frozenset({"jax", "jaxlib", "cyxla", "importlib", "builtins"})
 """Top-level packages whose frames are skipped when looking for the registering library.
 
@@ -93,6 +102,15 @@ targets: dict[tuple[str, str], Target] = {}
 
 applied: set[tuple[str, str]] = set()
 """Keys of the targets that the loaded plugin knows."""
+
+refused: dict[str, tuple[int, int]] = {}
+"""The FFI API versions of the handlers that are too new for the loaded plugin, by name."""
+
+plugin_name: str = ""
+"""The source and the version of the loaded plugin, which `load_plugin` sets for messages."""
+
+plugin_version: tuple[int, int] | None = None
+"""The major and minor FFI API version of the loaded plugin, or `None` when not known."""
 
 jax_registration: Callable[..., None] | None = None
 """The registration function of jaxlib that `mirror_jax_registrations` replaced."""
@@ -164,23 +182,76 @@ def handler_address(handler: Any) -> int:
     return address
 
 
+def read_plugin_version(registry_name: str) -> tuple[int, int] | None:
+    """Returns the FFI API version of the loaded plugin, or `None` when it is not known.
+
+    A plugin reads the metadata of each handler that it registers, and the call for this
+    contains the API of the plugin. The function registers a handler of cyxla that stores
+    this API. `registry_name` is the name of the platform in the registry of XLA.
+    """
+    _runtime.register_ffi_handler(
+        VERSION_PROBE_TARGET, _native.handler_address(), registry_name
+    )
+    return _native.reader_version()
+
+
+def is_newer(version: tuple[int, int], supported: tuple[int, int]) -> bool:
+    """Returns whether XLA with one FFI API version refuses a handler with another one."""
+    return version[0] != supported[0] or version[1] > supported[1]
+
+
 def apply_targets() -> int:
-    """Registers the waiting targets of the loaded plugin's platform and returns their count."""
+    """Registers the waiting targets of the loaded plugin's platform and returns their count.
+
+    A handler that is too new for the plugin is stored in `refused` and is not registered. The
+    first such handler of each version causes a warning.
+    """
+    global plugin_version
     if not _runtime.is_initialized():
         return 0
     platform = platform_key(_runtime.runtime_info().platform)
+    registry_name = PLATFORM_REGISTRY_NAMES.get(platform, platform)
     count = 0
     for key, target in list(targets.items()):
-        if target.platform == platform and key not in applied:
-            _runtime.register_ffi_handler(
-                target.name,
-                target.handler,
-                PLATFORM_REGISTRY_NAMES.get(platform, platform),
-                target.traits,
-            )
-            applied.add(key)
-            count += 1
+        if target.platform != platform or key in applied or target.name in refused:
+            continue
+        if plugin_version is None:
+            plugin_version = read_plugin_version(registry_name)
+        version = _native.read_handler_version(target.handler)
+        if version and plugin_version and is_newer(version, plugin_version):
+            is_first = version not in refused.values()
+            refused[target.name] = version
+            if is_first:
+                warnings.warn(
+                    f"{explain_refusal(target.name)} Programs that call the "
+                    "handlers of this version do not compile.",
+                    stacklevel=3,
+                )
+            continue
+        _runtime.register_ffi_handler(
+            target.name, target.handler, registry_name, target.traits
+        )
+        applied.add(key)
+        count += 1
     return count
+
+
+def explain_refusal(name: str) -> str | None:
+    """Returns why the loaded plugin does not accept a registered handler.
+
+    The result is `None` for a target without a handler, and for a handler that the plugin
+    accepts.
+    """
+    version = refused.get(name)
+    if version is None or plugin_version is None:
+        return None
+    return (
+        f"The handler of the FFI target {name} needs version {version[0]}.{version[1]} of "
+        f"the XLA FFI API, but the PJRT plugin {plugin_name} supports versions up to "
+        f"{plugin_version[0]}.{plugin_version[1]}. The installed version of jaxlib is "
+        f"{importlib.metadata.version('jaxlib')}. Install a newer plugin, or an "
+        "older release of the library that provides the handler."
+    )
 
 
 def register_ffi_target(
@@ -246,7 +317,8 @@ def registry_targets(platform: str) -> list[tuple[str, Any, bool]]:
     `jaxlib.xla_client` queues it together with its traits. Afterwards it sits in the
     registry of jaxlib, which lists typed handlers as mappings of stages. A bare value would
     be an untyped handler and is skipped. Both places are private to jaxlib, so a version
-    of jaxlib without them contributes nothing. The handler is typed `Any` for the reason given at `handler_address`.
+    of jaxlib without them contributes nothing. The handler is typed `Any` for the reason
+    given at `handler_address`.
     """
     from jaxlib import xla_client
 

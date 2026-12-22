@@ -62,3 +62,9 @@ places, a queue in `jaxlib.xla_client` until the backend of the platform starts 
 registry of `jaxlib` afterwards. cyxla reads both when the plugin loads. When cyxla is
 imported, it wraps `register_custom_call_target` of `jaxlib`, so registrations made
 after the import also reach the plugin.
+
+A plugin refuses a handler that was compiled with a newer version of the XLA FFI API,
+but its registration function does not return the error. cyxla therefore compares the
+versions itself. When a plugin reads the metadata of a handler, the call contains the
+version of the plugin, so cyxla registers a handler of its own to receive this version.
+It then calls each other handler once for its metadata before it registers the handler.

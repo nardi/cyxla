@@ -19,7 +19,9 @@ macOS on x86-64, so there is none of this package either.
 | macOS arm64 | `libpjrt_cpu.dylib` |
 | Windows x86-64 | `pjrt_cpu.dll` |
 
-The version of the package is the version of the JAX release whose XLA it contains.
+The version of the package is the version of the JAX release whose XLA it contains. The
+plugin can refuse the custom call handlers of a newer `jaxlib`, as the section on
+[handler versions](guide/custom-calls.md#handler-versions) describes.
 
 ## The build
 

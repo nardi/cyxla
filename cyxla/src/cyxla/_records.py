@@ -266,7 +266,8 @@ def check_targets(
     The error names each one with the package and version that provided it. With
     `import_providers` the missing ones are imported first, which makes the library register
     its handlers. A name in a file is code to run, so this stays off unless the caller
-    trusts the file.
+    trusts the file. For a handler that is too new for the plugin, the error names the
+    version of the plugin and the version that the handler needs.
     """
     missing = missing_targets(records)
     if missing and import_providers:
@@ -284,7 +285,7 @@ def check_targets(
     if not missing:
         return
     lines = [
-        "The programs need FFI targets or native functions that nothing has registered:"
+        "The programs need FFI targets or native functions that are not registered:"
     ]
     for target in missing:
         match target.provider, target.version:
@@ -295,7 +296,16 @@ def check_targets(
             case _:
                 origin = f"provided by {target.provider} {target.version}"
         lines.append(f"  {target.name} ({target.kind}, {origin})")
-    lines.append("Import the library that provides them before loading the programs.")
+    refusals = [
+        refusal
+        for target in missing
+        if (refusal := _ffi.explain_refusal(target.name)) is not None
+    ]
+    if len(refusals) < len(missing):
+        lines.append(
+            "Import the library that provides them before loading the programs."
+        )
+    lines.extend(refusals)
     raise MissingTargetError("\n".join(lines))
 
 

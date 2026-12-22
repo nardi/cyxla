@@ -185,6 +185,9 @@ distributions that the caller names.
   support `float64`, so programs for them fail to compile.
 - Custom calls need a typed FFI handler, so untyped custom calls do not work. Python
   callbacks run on the CPU only and only in the process that lowered the program.
+- The plugin does not accept the FFI handlers of a `jaxlib` that was compiled with a newer
+  version of the XLA FFI API. Programs that call them, such as the LAPACK kernels, then
+  fail to compile with an error that names both versions.
 - The GPU and TPU paths are tested up to client creation. CI has no GPU, so execution on
   one is untested.
 - On Windows only the CPU plugin exists, since JAX publishes no native GPU plugins

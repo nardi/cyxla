@@ -21,7 +21,7 @@ from typing import NamedTuple
 
 import numpy as np
 
-from cyxla import _plugins
+from cyxla import _ffi, _plugins
 from cyxla._lowering import LoweredProgram
 from cyxla._runtime import Executable
 from cyxla._types import ArrayType, refuse_callbacks
@@ -48,6 +48,9 @@ CACHE_ENVIRONMENT_VARIABLE = "CYXLA_CACHE_DIR"
 
 LOCATION_PATTERN = re.compile(r"^#loc.*$|\s*loc\((?:[^()]|\([^()]*\))*\)", re.MULTILINE)
 """Source locations in StableHLO text, which differ between traces of the same function."""
+
+MISSING_HANDLER_PATTERN = re.compile(r"No FFI handler registered for (\S+)")
+"""The XLA error for a custom call without a handler, which contains the target name."""
 
 LOWERED_MAGIC = b"CYXLA-LOWERED-3\n"
 """First bytes of a file of lowered programs."""
@@ -293,12 +296,14 @@ def compile_program(
     try:
         executable = Executable.compile(program.code, compile_options())
     except RuntimeError as error:
-        if "No FFI handler registered" not in str(error):
+        match = MISSING_HANDLER_PATTERN.search(str(error))
+        if match is None:
             raise
-        raise RuntimeError(
-            f"{error}\nRegister the target with `cyxla.register_ffi_target` or "
+        advice = _ffi.explain_refusal(match[1]) or (
+            "Register the target with `cyxla.register_ffi_target` or "
             "`jax.ffi.register_ffi_target`."
-        ) from error
+        )
+        raise RuntimeError(f"{error}\n{advice}") from error
     executable.input_types = program.input_types
     executable.program = program
     statistics = CompileStatistics(
