@@ -14,7 +14,7 @@ from cyxla._types import ArrayType
 
 __all__ = [
     "as_input",
-    "check_counts",
+    "check_argument_count",
     "empty_results",
     "prepared_arguments",
     "zero_arguments",
@@ -58,22 +58,10 @@ def as_input(
     return array.ravel()
 
 
-def check_counts(
-    input_count: int,
-    output_count: int,
-    expected: Sequence[ArrayType] | None,
-    input_limit: int,
-    output_limit: int,
+def check_argument_count(
+    input_count: int, expected: Sequence[ArrayType] | None
 ) -> None:
-    """Raises a `ValueError` for more arguments or outputs than the runtime takes.
-
-    A program whose argument types are known also has to get as many arguments as it takes.
-    """
-    if input_count > input_limit or output_count > output_limit:
-        raise ValueError(
-            f"The runtime takes at most {input_limit} arguments and returns at most "
-            f"{output_limit} outputs, not {input_count} and {output_count}."
-        )
+    """Raises a `ValueError` when a program with known argument types gets another number."""
     if expected is not None and len(expected) != input_count:
         raise ValueError(
             f"The program takes {len(expected)} arguments, not {input_count}."

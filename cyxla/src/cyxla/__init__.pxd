@@ -23,8 +23,7 @@ from cyxla._pjrt cimport (
 from cyxla._runtime cimport (
     ABI_VERSION,
     ALIGNMENT,
-    MAX_INPUTS,
-    MAX_OUTPUTS,
+    STACK_BUFFERS,
     Executable,
     Input,
     ProgramSpec,
@@ -32,6 +31,7 @@ from cyxla._runtime cimport (
     aligned_memory,
     destroy_buffer,
     execute,
+    fill_program_spec,
     free_aligned,
     itemsize,
     now,

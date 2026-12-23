@@ -3,7 +3,6 @@
 import cython
 from cython.cimports.cyxla import (
     ABI_VERSION,
-    MAX_OUTPUTS,
     Executable,
     Input,
     PJRT_Buffer_Type_F32,
@@ -12,6 +11,7 @@ from cython.cimports.cyxla import (
     aligned_memory,
     destroy_buffer,
     execute,
+    fill_program_spec,
     free_aligned,
 )
 
@@ -27,10 +27,8 @@ def run(executable: Executable, values: list[float], zero_copy: bool) -> list[fl
     """Runs a program whose output has the size of its input and returns the output."""
     size: cython.int = len(values)
     spec: ProgramSpec
-    spec.handle = executable.handle
-    spec.num_inputs = 1
-    spec.num_outputs = 1
-    spec.output_bytes[0] = size * cython.sizeof(cython.float)
+    if fill_program_spec(executable, cython.address(spec)) != 0:
+        raise ValueError("The number of inputs of the program is not known.")
     inputs: Input[1]
     inputs[0].type = PJRT_Buffer_Type_F32
     inputs[0].size = size
@@ -47,7 +45,7 @@ def run(executable: Executable, values: list[float], zero_copy: bool) -> list[fl
     result: cython.p_float = cython.cast(
         cython.p_float, aligned_memory(spec.output_bytes[0])
     )
-    outputs: cython.p_void[MAX_OUTPUTS]
+    outputs: cython.p_void[1]
     outputs[0] = result
     status: cython.int
     with cython.nogil:

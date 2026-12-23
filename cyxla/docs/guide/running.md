@@ -89,11 +89,10 @@ charges = random_generator.uniform(1.0, 2.0, size=4)
 assert np.allclose(value, energy(positions, charges))
 ```
 
-A program takes at most 8 arguments and returns at most 8 outputs. `run` copies its
-arguments into aligned memory first, so a timing of `run` includes this copy and is
-longer than the execution itself. It is meant for tests and interactive checks. The
-`execute` function of an [extension module](extensions.md) reuses the buffers and does
-not acquire the GIL.
+`run` copies its arguments into aligned memory first, so a timing of `run` includes this
+copy and is longer than the execution itself. It is meant for tests and interactive
+checks. The `execute` function of an [extension module](extensions.md) reuses the
+buffers and does not acquire the GIL.
 
 ## Element types
 
