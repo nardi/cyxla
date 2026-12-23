@@ -12,7 +12,11 @@ cdef extern from "xla/ffi/api/c_api.h" nogil:
     enum:
         XLA_FFI_API_MAJOR
         XLA_FFI_API_MINOR
+        XLA_FFI_CallFrame_STRUCT_SIZE
+        XLA_FFI_ExecutionStage_EXECUTE
         XLA_FFI_Extension_Metadata
+        XLA_FFI_Metadata_Extension_STRUCT_SIZE
+        XLA_FFI_Metadata_STRUCT_SIZE
         XLA_FFI_AttrType_SCALAR
         XLA_FFI_AttrType_STRING
         XLA_FFI_Error_Code_INTERNAL
@@ -36,9 +40,11 @@ cdef extern from "xla/ffi/api/c_api.h" nogil:
         int errc
 
     ctypedef struct XLA_FFI_Api:
+        XLA_FFI_Api_Version api_version
         XLA_FFI_Error* (*XLA_FFI_Error_Create)(XLA_FFI_Error_Create_Args* args) noexcept nogil
 
     ctypedef struct XLA_FFI_Metadata:
+        size_t struct_size
         XLA_FFI_Api_Version api_version
         uint32_t traits
 
@@ -75,8 +81,14 @@ cdef extern from "xla/ffi/api/c_api.h" nogil:
         void** attrs
 
     ctypedef struct XLA_FFI_CallFrame:
+        size_t struct_size
         XLA_FFI_Extension_Base* extension_start
         const XLA_FFI_Api* api
+        int stage
         XLA_FFI_Args args
         XLA_FFI_Rets rets
         XLA_FFI_Attrs attrs
+
+
+# A pointer to an `XLA_FFI_Handler`, which the header defines as a function type.
+ctypedef XLA_FFI_Error* (*HandlerPointer)(XLA_FFI_CallFrame* call_frame) noexcept nogil

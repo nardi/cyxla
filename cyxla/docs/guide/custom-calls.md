@@ -152,6 +152,25 @@ are kept but not used. A handler with stages other than `execute`, such as an
 `instantiate` stage for state, is skipped with a warning, because the PJRT interface
 accepts one function per handler.
 
+## Handler versions
+
+The metadata of a handler contains the version of the XLA FFI API that the handler was
+compiled with. XLA refuses a handler with a newer version than its own. A plugin that is
+older than `jaxlib` or another library can therefore refuse the handlers of that
+library. For example, `cyxla-pjrt-cpu` 0.12.0.1 supports versions up to 0.5, and the
+handlers of `jaxlib` 0.12.2 have version 0.6.
+
+cyxla compares the versions when it registers handlers with the plugin. It does not
+register a handler that is too new, and it issues one `UserWarning` for each such
+version. If a program calls the handler, `compile_program` raises a `RuntimeError` that
+contains both versions, and `check_targets` raises a `MissingTargetError` that contains
+them. Programs that do not call such a handler compile and run.
+
+To run the other programs, install a plugin or a release of the library with matching
+versions. For the primitives with an Eigen kernel, `linalg="eigen"` also avoids the
+handlers of `jaxlib`. The comparison covers only the FFI API version. It does not detect
+other differences between `jaxlib` and the plugin.
+
 ## Custom calls in lowered functions
 
 `jax.export` raises an error for custom calls without a compatibility guarantee, which
@@ -239,4 +258,5 @@ exception, and the executable remains usable.
 - Handlers of the untyped interface (`api_version=0`) fail to compile with an error
   about the API version.
 - A program with an unregistered target fails to compile with "No FFI handler registered
-  for" and the target name, followed by a reminder to register it.
+  for" and the target name, followed by a reminder to register it. For a handler that is
+  [too new for the plugin](#handler-versions), the versions follow instead.

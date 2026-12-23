@@ -67,6 +67,8 @@ cdef enum:
     ATTRIBUTE_NAMES_SIZE = 1024
     # The size of the buffer for the messages that the handler writes itself.
     MESSAGE_SIZE = 256
+    # The number of 8-byte words in the storage for the metadata of a handler.
+    METADATA_STORAGE_SIZE = 32
 
 
 cdef struct NativeEntry:

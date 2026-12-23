@@ -4,6 +4,7 @@ import ctypes
 import importlib
 import sys
 import types
+import warnings
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -16,9 +17,10 @@ from conftest import call_from_package, new_target_name, register_as, run_python
 from jaxlib import xla_client
 
 import cyxla as cx
-from cyxla import _ffi, _runtime
+from cyxla import _ffi, _native, _runtime
 from cyxla._ffi import (
     MIRROR_ENVIRONMENT_VARIABLE,
+    explain_refusal,
     mirror_by_default,
     mirror_jax_registrations,
     register_ffi_target,
@@ -567,3 +569,89 @@ def test_environment_variable_turns_the_mirror_off(
     monkeypatch.delenv(MIRROR_ENVIRONMENT_VARIABLE)
     mirror_by_default()
     assert calls == ["on"]
+
+
+NO_ORIGIN = {"provider": None, "version": None}
+"""The origin in a record of a target whose provider is not known."""
+
+
+def create_versioned_handler(major: int, minor: int) -> Any:
+    """Returns a handler as a `ctypes` function whose metadata has the given version.
+
+    The type is `Any` because the function type is created at run time. XLA passes the call
+    frame, whose second word points to the metadata extension. The fourth word of the
+    extension points to the metadata, and the version is in the third and fourth words of
+    the metadata.
+    """
+
+    @ctypes.CFUNCTYPE(ctypes.c_void_p, ctypes.POINTER(ctypes.c_size_t))
+    def handler(frame: Any) -> None:
+        extension = ctypes.cast(frame[1], ctypes.POINTER(ctypes.c_size_t))
+        version = ctypes.cast(extension[3] + 24, ctypes.POINTER(ctypes.c_int))
+        version[0], version[1] = major, minor
+
+    return handler
+
+
+def test_handler_that_is_newer_than_the_plugin(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Checks that errors name the versions when the plugin does not accept a handler."""
+    assert _ffi.plugin_version is not None
+    major, minor = _ffi.plugin_version
+    handlers = [create_versioned_handler(major, minor + offset) for offset in (0, 1, 1)]
+    accepted, newer, second = (new_target_name("version") for _ in handlers)
+    addresses = [
+        ctypes.cast(handler, ctypes.c_void_p).value or 0 for handler in handlers
+    ]
+    register_ffi_target(accepted, addresses[0])
+    assert ("cpu", accepted) in _ffi.applied
+    assert explain_refusal(accepted) is None
+    message = (
+        rf"needs version {major}\.{minor + 1} of the XLA FFI API, but the PJRT plugin "
+        rf"cyxla-pjrt-cpu \S+ supports versions up to {major}\.{minor}\."
+    )
+    with pytest.warns(UserWarning, match=message):
+        register_ffi_target(newer, addresses[1])
+    # The warning appears once for each version.
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        register_ffi_target(second, addresses[2])
+    assert ("cpu", newer) not in _ffi.applied
+    assert explain_refusal(newer) is not None
+    with pytest.raises(RuntimeError, match=message):
+        cx.compile_program(scale_program(newer), disk_cache=False)
+    records = [
+        {"platform": "cpu", "registered_targets": {newer: NO_ORIGIN}},
+    ]
+    with pytest.raises(cx.MissingTargetError, match=message) as caught:
+        cx.check_targets(records)
+    assert "Import the library" not in str(caught.value)
+
+    # XLA itself also refuses the handler, but the plugin does not return the error.
+    _runtime.register_ffi_handler(second, addresses[2], "cpu")
+    with pytest.raises(RuntimeError, match="No FFI handler registered"):
+        cx.compile_program(scale_program(second), disk_cache=False)
+
+
+def test_handler_version_is_unknown() -> None:
+    """Checks that a handler which returns an error has no version."""
+
+    @ctypes.CFUNCTYPE(ctypes.c_void_p, ctypes.c_void_p)
+    def handler(frame: Any) -> int:
+        return 1
+
+    address = ctypes.cast(handler, ctypes.c_void_p).value
+    assert address is not None
+    assert _native.read_handler_version(address) is None
+
+
+def test_versions_before_a_plugin_loads() -> None:
+    """Checks that versions are not known before an XLA build has read the metadata."""
+    result = run_python(
+        """
+        from cyxla import _native
+
+        assert _native.reader_version() is None
+        assert _native.read_handler_version(_native.handler_address()) is None
+        """
+    )
+    assert result.returncode == 0, result.stderr

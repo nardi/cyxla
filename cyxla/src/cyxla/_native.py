@@ -8,6 +8,10 @@ function runs the Python callbacks of programs that were lowered with `host_call
 The module also contains the linear algebra kernels in `linalg/eigen_kernels.cc`, which
 `register_linalg_kernels` registers.
 
+The metadata of a handler contains the version of the XLA FFI API that the handler was
+compiled with. `read_handler_version` reads it, and `reader_version` returns the version of
+the XLA build that last read the metadata of `handle_call`.
+
 The table of functions is replaced as a whole when a function is registered, and the old
 table is never freed. The handler reads the table without the GIL and without a lock, so
 functions are registered before programs run.
@@ -17,17 +21,24 @@ import cython
 from cython.cimports.cyxla._ffi_api import (
     XLA_FFI_API_MAJOR,
     XLA_FFI_API_MINOR,
+    HandlerPointer,
+    XLA_FFI_Api,
     XLA_FFI_AttrType_SCALAR,
     XLA_FFI_AttrType_STRING,
     XLA_FFI_Buffer,
     XLA_FFI_ByteSpan,
     XLA_FFI_CallFrame,
+    XLA_FFI_CallFrame_STRUCT_SIZE,
     XLA_FFI_Error,
     XLA_FFI_Error_Code_INTERNAL,
     XLA_FFI_Error_Create_Args,
     XLA_FFI_Error_Create_Args_STRUCT_SIZE,
+    XLA_FFI_ExecutionStage_EXECUTE,
     XLA_FFI_Extension_Metadata,
+    XLA_FFI_Metadata,
     XLA_FFI_Metadata_Extension,
+    XLA_FFI_Metadata_Extension_STRUCT_SIZE,
+    XLA_FFI_Metadata_STRUCT_SIZE,
     XLA_FFI_Scalar,
 )
 from cython.cimports.cyxla._linalg_kernels import linalg_kernel_count, linalg_kernels
@@ -40,6 +51,9 @@ from cython.cimports.libc.stdio import snprintf
 from cython.cimports.libc.string import memcmp, memcpy, memset, strlen
 
 __all__ = []
+
+reader_api = cython.declare(cython.pointer[cython.const[XLA_FFI_Api]], cython.NULL)
+"""The FFI API of the XLA build that last read the metadata of `handle_call`, or `NULL`."""
 
 
 @cython.cfunc
@@ -80,6 +94,7 @@ def handle_call(
     frame: cython.pointer[XLA_FFI_CallFrame],
 ) -> cython.pointer[XLA_FFI_Error]:
     """Runs a call of `cyxla_native_function`, or answers the question for the metadata."""
+    global reader_api
     if (
         frame.extension_start != cython.NULL
         and frame.extension_start.type == XLA_FFI_Extension_Metadata
@@ -90,6 +105,7 @@ def handle_call(
         extension.metadata.api_version.major_version = XLA_FFI_API_MAJOR
         extension.metadata.api_version.minor_version = XLA_FFI_API_MINOR
         extension.metadata.traits = 0
+        reader_api = frame.api
         return cython.NULL
 
     message: cython.char[MESSAGE_SIZE]
@@ -401,6 +417,50 @@ def register_linalg_kernels() -> tuple:
         )
         names.append(cython.cast(bytes, linalg_kernels[position].name).decode())
     return tuple(names)
+
+
+def reader_version() -> object:
+    """Returns the FFI API version of the XLA build that last read the metadata of `handle_call`.
+
+    The result is `None` when no build has read the metadata.
+    """
+    if reader_api == cython.NULL:
+        return None
+    return reader_api.api_version.major_version, reader_api.api_version.minor_version
+
+
+def read_handler_version(address: cython.size_t) -> object:
+    """Returns the FFI API version in the metadata of the handler at an address.
+
+    The function calls the handler in the same way as XLA does when it registers one. The
+    result is `None` when the handler returns an error, or when no XLA build has read the
+    metadata of `handle_call`, because the call needs the API of such a build.
+    """
+    if reader_api == cython.NULL:
+        return None
+    # A handler that was compiled with newer headers can have a larger metadata struct, so
+    # the storage has room for more fields.
+    storage: cython.longlong[METADATA_STORAGE_SIZE]
+    memset(storage, 0, cython.sizeof(storage))
+    metadata: cython.pointer[XLA_FFI_Metadata] = cython.cast(
+        cython.pointer[XLA_FFI_Metadata], storage
+    )
+    metadata.struct_size = XLA_FFI_Metadata_STRUCT_SIZE
+    extension: XLA_FFI_Metadata_Extension
+    memset(cython.address(extension), 0, cython.sizeof(extension))
+    extension.extension_base.struct_size = XLA_FFI_Metadata_Extension_STRUCT_SIZE
+    extension.extension_base.type = XLA_FFI_Extension_Metadata
+    extension.metadata = metadata
+    frame: XLA_FFI_CallFrame
+    memset(cython.address(frame), 0, cython.sizeof(frame))
+    frame.struct_size = XLA_FFI_CallFrame_STRUCT_SIZE
+    frame.extension_start = cython.address(extension.extension_base)
+    frame.api = reader_api
+    frame.stage = XLA_FFI_ExecutionStage_EXECUTE
+    handler: HandlerPointer = cython.cast(HandlerPointer, address)
+    if handler(cython.address(frame)) != cython.NULL:
+        return None
+    return metadata.api_version.major_version, metadata.api_version.minor_version
 
 
 def handler_address() -> cython.size_t:

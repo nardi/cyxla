@@ -348,9 +348,6 @@ def load_plugin(
     merged = {**chosen.create_options, **(options or {})}
     path = chosen.path.resolve()
     info = _runtime.initialize(str(path), tuple(merged.items()))
-    _ffi.apply_targets()
-    if jax_targets:
-        _ffi.register_jax_targets()
     status = path.stat()
     loaded_plugin = PluginIdentity(
         info.platform,
@@ -360,4 +357,8 @@ def load_plugin(
         chosen.source,
         distribution_version(chosen.source),
     )
+    _ffi.plugin_name = f"{loaded_plugin.source} {loaded_plugin.version}".rstrip()
+    _ffi.apply_targets()
+    if jax_targets:
+        _ffi.register_jax_targets()
     return info
