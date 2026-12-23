@@ -85,6 +85,61 @@ compile time to every load. The compile options of the plugin and its code gener
 for the host CPU make executables machine-specific, which is why the bytecode is always
 stored.
 
+## Names and bound arguments
+
+With `argument_names` and `result_names`, `pack_program` stores a unique name for each
+flat argument and each flat result of the program. With `bound_arguments`, it also
+stores the values of some arguments, by name, so it needs `argument_names` as well. Each
+value is converted to the type of its argument, as in `Executable.run`. A
+[`BoundArgument`][cyxla.BoundArgument] stores the tree fingerprint of a value together
+with the value. A bound argument is still an argument of the program, so XLA does not
+compile its value into the executable.
+
+`load_program` with `bind=True` returns a [`BoundExecutable`][cyxla.BoundExecutable].
+Its `run` takes the arguments that are not bound, in their order, and inserts the stored
+values. Its `run_named` takes the arguments as a mapping and returns the results as a
+mapping, by name. Its `argument_names` and `input_types` describe the arguments that
+`run` takes.
+
+<!-- name: test_docs_serialization -->
+```python
+shapes = [jax.ShapeDtypeStruct((3,), jnp.float64)] * 2
+
+
+def scale(weights, state):
+    return weights * state, jnp.sum(state)
+
+
+program = cx.lower(scale, shapes)
+executable, _ = cx.compile_program(program, disk_cache=False)
+
+writer = cx.BundleWriter("example.program", 1)
+record = cx.pack_program(
+    writer,
+    "scale",
+    executable,
+    argument_names=["weights", "state"],
+    result_names=["scaled", "total"],
+    bound_arguments={"weights": np.array([1.0, 2.0, 3.0])},
+)
+bundle = cx.Bundle(writer.to_bytes({"record": record}), "example.program", 1)
+
+bound, _ = cx.load_program(bundle, bundle.meta["record"], bind=True)
+results = bound.run_named({"state": np.ones(3)})
+```
+
+<!-- name: test_docs_serialization -->
+```python
+assert bound.argument_names == ("state",)
+assert results["scaled"].tolist() == [1.0, 2.0, 3.0]
+assert results["total"] == 3.0
+```
+
+A record also contains its version, which is [`RECORD_VERSION`][cyxla.RECORD_VERSION],
+and the serialized compile options. `load_program` refuses a record with a higher
+version. The [record format](../record-format.md) specifies the bundle layout and the
+fields of a record, for readers that do not use Python.
+
 ## Processes without JAX
 
 Importing cyxla does not import JAX, so a process that loads a bundle and runs its
